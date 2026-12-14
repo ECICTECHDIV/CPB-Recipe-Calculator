@@ -1,6 +1,9 @@
 // 版本号:以后更新 index.html 内容时,把这个字符串改成新的日期/版本号(例如 'cpb-cache-v3'),
 // 手机上的旧快取才会被换掉、抓到新版本。不改版本号的话,使用者可能会一直看到旧版画面。
 const CACHE_NAME = 'cpb-cache-v69';
+// 同一個網域（ecictechdiv.github.io）底下的工具共用同一個快取空間，
+// 清舊快取時只能清「自己的」（名稱開頭相同的），不能動到工具箱存好的 PDF 或其他工具的離線檔。
+const CACHE_PREFIX = 'cpb-cache-v';
 
 // 只预先快取「自己网域下」的档案。外部 CDN 脚本(tailwind、html2canvas)不放进这里预先抓取——
 // no-cors 模式抓回来的是「不透明回应」,连状态码都读不到,没办法确认真的抓成功还是抓到错误页,
@@ -39,7 +42,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key))
       )
     )
   );
