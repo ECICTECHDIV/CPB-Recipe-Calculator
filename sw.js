@@ -1,15 +1,15 @@
-// 版本号:以后更新 index.html 内容时,把这个字符串改成新的日期/版本号(例如 'cpb-cache-v3'),
-// 手机上的旧快取才会被换掉、抓到新版本。不改版本号的话,使用者可能会一直看到旧版画面。
-const CACHE_NAME = 'cpb-cache-v69';
+// 版本號:以後更新程式內容時,把下面的字串改成新的版號(例如 'cpb-cache-v72'),
+// 手機上的舊快取才會被換掉、抓到新版本。不改版本號的話,使用者可能會一直看到舊版畫面。
+const CACHE_NAME = 'cpb-cache-v71';
 // 同一個網域（ecictechdiv.github.io）底下的工具共用同一個快取空間，
 // 清舊快取時只能清「自己的」（名稱開頭相同的），不能動到工具箱存好的 PDF 或其他工具的離線檔。
 const CACHE_PREFIX = 'cpb-cache-v';
 
-// 只预先快取「自己网域下」的档案。外部 CDN 脚本(tailwind、html2canvas)不放进这里预先抓取——
-// no-cors 模式抓回来的是「不透明回应」,连状态码都读不到,没办法确认真的抓成功还是抓到错误页,
-// 万一悄悄快取到一个坏掉的版本,会连带让「下載工單」这类依赖 html2canvas 的功能不会有任何
-// 错误讯息、直接失效,却很难查出原因。改成让它们照浏览器原本的方式在真正用到时抓取、
-// 交给下面的 fetch 事件顺手快取,风险小很多。
+// 只預先快取「自己網域下」的檔案。外部 CDN 腳本(tailwind、html2canvas)不放進這裡預先抓取——
+// no-cors 模式抓回來的是「不透明回應」,連狀態碼都讀不到,沒辦法確認真的抓成功還是抓到錯誤頁,
+// 萬一悄悄快取到一個壞掉的版本,會連帶讓「下載工單」這類依賴 html2canvas 的功能不會有任何
+// 錯誤訊息、直接失效,卻很難查出原因。改成讓它們照瀏覽器原本的方式在真正用到時抓取、
+// 交給下面的 fetch 事件順手快取,風險小很多。
 const APP_SHELL = [
   './',
   './index.html',
@@ -20,14 +20,14 @@ const APP_SHELL = [
   './icon-512.png'
 ];
 
-// 安装阶段:把工具本身的檔案先存一份进手机的快取,离线时才有东西可以用
+// 安裝階段:把工具本身的檔案先存一份進手機的快取,離線時才有東西可以用
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return Promise.all(
         APP_SHELL.map((url) =>
           cache.add(url).catch((err) => {
-            // 单一资源快取失败不该让整个安装失败
+            // 單一資源快取失敗不該讓整個安裝失敗
             console.warn('Service worker: failed to cache', url, err);
           })
         )
@@ -37,7 +37,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// 启用阶段:清掉旧版本留下的快取,避免占用空间、也避免读到过期档案
+// 啟用階段:清掉舊版本留下的快取,避免佔用空間、也避免讀到過期檔案
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
@@ -49,8 +49,8 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// 请求拦截:快取优先(cache-first)——先看手机里有没有存过,有的话直接用(离线也能开),
-// 没有的话才去网路上抓,抓到了顺便存一份起来,下次离线也能用
+// 請求攔截:快取優先(cache-first)——先看手機裡有沒有存過,有的話直接用(離線也能開),
+// 沒有的話才去網路上抓,抓到了順便存一份起來,下次離線也能用
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
@@ -60,7 +60,7 @@ self.addEventListener('fetch', (event) => {
 
       return fetch(event.request)
         .then((response) => {
-          // 只快取「有效回应」,避免把错误页面也存进去
+          // 只快取「有效回應」,避免把錯誤頁面也存進去
           const shouldCache = response && (response.status === 200 || response.type === 'opaque');
           if (shouldCache) {
             const responseClone = response.clone();
@@ -69,8 +69,8 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => {
-          // 离线且快取里也没有的情况(例如第一次开就没网路):
-          // 至少把 index.html 挡回去,而不是整个白屏
+          // 離線且快取裡也沒有的情況(例如第一次開就沒網路):
+          // 至少把 index.html 擋回去,而不是整個白屏
           if (event.request.mode === 'navigate') {
             return caches.match('./index.html');
           }

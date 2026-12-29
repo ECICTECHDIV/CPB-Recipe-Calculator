@@ -1,14 +1,14 @@
 {
-  "name": "CPB染色配方计算器",
-  "short_name": "CPB计算器",
-  "description": "冷轧堆染色工艺配方计算器",
+  "name": "CPB試染工具",
+  "short_name": "CPB試染",
+  "description": "冷壓堆染色配方計算與工卡",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#f1f5f9",
-  "theme_color": "#2563eb",
-  "lang": "zh-Hans",
+  "background_color": "#F7F6F3",
+  "theme_color": "#2563A6",
+  "lang": "zh-TW",
   "icons": [
     {
       "src": "icon-192.png",

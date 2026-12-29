@@ -18,8 +18,18 @@
             bleach: makeDefaultRecipeRows(5),
             single: makeDefaultRecipeRows(5)
         };
-        let washingStagesContinuous = [{ flow: '', temp: '' }];
-        let washingStagesJet = [{ temp: '', time: '' }];
+        // 水洗每段資料(只記錄、不計算)。段名稱/單元名稱存「代碼」(切換語言時依目前語言顯示),
+        // 使用者自行輸入的名稱存在 nameCustom,原樣顯示、不翻譯。舊存檔只有 flow/temp 或 temp/time,新欄位全部選填。
+        function newContinuousStage() { return { name: '', nameCustom: '', unit: '', flow: '', temp: '', sprays: [''], dwell: '' }; }
+        function newJetStage() { return { name: '', nameCustom: '', temp: '', time: '' }; }
+        function normalizeContinuousStage(r) {
+            const s = Object.assign(newContinuousStage(), r || {});
+            if (!Array.isArray(s.sprays) || !s.sprays.length) s.sprays = [''];
+            return s;
+        }
+        function normalizeJetStage(r) { return Object.assign(newJetStage(), r || {}); }
+        let washingStagesContinuous = [newContinuousStage()];
+        let washingStagesJet = [newJetStage()];
         
         
         async function shareToolUrl() {
@@ -105,6 +115,7 @@
             const washingMethodVal = document.getElementById('washingMethod')?.value;
             if (washingMethodVal === 'continuous') renderWashingStages('continuous');
             else if (washingMethodVal === 'jet') renderWashingStages('jet');
+            renderWorkOrderWashing();
         }
         
         const DYE_ALKALI_RATIO = 4;
@@ -412,7 +423,8 @@
                 washingMethod: document.getElementById('washingMethod')?.value || '',
                 washingRunningSpeed: document.getElementById('washingRunningSpeed')?.value || '',
                 washingStagesContinuous: JSON.parse(JSON.stringify(washingStagesContinuous)),
-                washingStagesJet: JSON.parse(JSON.stringify(washingStagesJet))
+                washingStagesJet: JSON.parse(JSON.stringify(washingStagesJet)),
+                washingBathRatio: document.getElementById('washingBathRatio')?.value || ''
             };
         }
 
@@ -537,11 +549,12 @@
             updatePretreatmentUI();
 
             washingStagesContinuous = Array.isArray(recipeData.washingStagesContinuous) && recipeData.washingStagesContinuous.length
-                ? JSON.parse(JSON.stringify(recipeData.washingStagesContinuous))
-                : [{ flow: '', temp: '' }];
+                ? recipeData.washingStagesContinuous.map(normalizeContinuousStage)
+                : [newContinuousStage()];
             washingStagesJet = Array.isArray(recipeData.washingStagesJet) && recipeData.washingStagesJet.length
-                ? JSON.parse(JSON.stringify(recipeData.washingStagesJet))
-                : [{ temp: '', time: '' }];
+                ? recipeData.washingStagesJet.map(normalizeJetStage)
+                : [newJetStage()];
+            document.getElementById('washingBathRatio').value = recipeData.washingBathRatio || '';
             document.getElementById('washingMethod').value = recipeData.washingMethod || '';
             document.getElementById('washingRunningSpeed').value = recipeData.washingRunningSpeed || '';
             updateWashingUI();
@@ -1215,48 +1228,133 @@
             scheduleAutoSave();
         }
 
+        const WASH_STAGE_CODES = ['coldRinse', 'neutralize', 'hotWash', 'soap'];
+        const WASH_UNIT_CODES = ['doubleDrum', 'singleDrum', 'sprayBox'];
+
+        function escapeHtml(str) {
+            return String(str === null || str === undefined ? '' : str)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+        // 段名稱:預設選項依目前語言顯示;自行輸入的名稱原樣顯示
+        function washStageLabel(row) {
+            if (!row || !row.name) return '';
+            if (row.name === 'custom') return (row.nameCustom || '').trim();
+            return translations[currentLang]['washStage_' + row.name] || '';
+        }
+        function washUnitLabel(row) {
+            if (!row || !row.unit) return '';
+            return translations[currentLang]['washUnit_' + row.unit] || '';
+        }
+        function washSelectHtml(type, i, field, value, codes, prefix, withCustom) {
+            const t = translations[currentLang];
+            let html = `<select onchange="setWashingStageSelect('${type}', ${i}, '${field}', this.value)" class="input-field cursor-pointer">`;
+            html += `<option value="">${t.washSelectPlaceholder}</option>`;
+            codes.forEach(code => {
+                html += `<option value="${code}" ${value === code ? 'selected' : ''}>${t[prefix + code]}</option>`;
+            });
+            if (withCustom) html += `<option value="custom" ${value === 'custom' ? 'selected' : ''}>${t.washStage_custom}</option>`;
+            return html + '</select>';
+        }
+
         function renderWashingStages(type) {
             const t = translations[currentLang];
             const containerId = type === 'continuous' ? 'washingContinuousStagesWrap' : 'washingJetStagesWrap';
             const container = document.getElementById(containerId);
             if (!container) return;
-            const arr = type === 'continuous' ? washingStagesContinuous : washingStagesJet;
-            const fields = type === 'continuous' ? ['flow', 'temp'] : ['temp', 'time'];
-            const labels = type === 'continuous' ? [t.waterFlow, t.temperature] : [t.temperature, t.processTime];
-            let html = `<div class="overflow-x-auto -mx-3 sm:mx-0"><table class="w-full border-collapse"><thead><tr class="table-header">
-                <th class="border border-gray-200 px-2 sm:px-3 py-2 text-left" style="width:20%;">${t.stage}</th>
-                <th class="border border-gray-200 px-2 sm:px-3 py-2 text-left">${labels[0]}</th>
-                <th class="border border-gray-200 px-2 sm:px-3 py-2 text-left">${labels[1]}</th>
-            </tr></thead><tbody>`;
+            const isCont = type === 'continuous';
+            const arr = isCont ? washingStagesContinuous : washingStagesJet;
+            const numInput = (value, handler) =>
+                `<input type="number" value="${escapeHtml(value)}" min="0" step="any" oninput="${handler}" class="input-field number-display">`;
+
+            let html = '';
             arr.forEach((row, i) => {
-                html += `<tr>
-                    <td class="border border-gray-300 px-2 py-1.5 text-center font-semibold number-display">${i + 1}</td>
-                    <td class="border border-gray-300 px-2 py-1.5"><input type="number" value="${row[fields[0]] || ''}" min="0" oninput="updateWashingStageCell('${type}', ${i}, '${fields[0]}', this.value)" class="w-full input-field number-display"></td>
-                    <td class="border border-gray-300 px-2 py-1.5"><input type="number" value="${row[fields[1]] || ''}" min="0" oninput="updateWashingStageCell('${type}', ${i}, '${fields[1]}', this.value)" class="w-full input-field number-display"></td>
-                </tr>`;
+                const isSpray = isCont && row.unit === 'sprayBox';
+                const nameCell = `<div><label class="input-label">${t.washStageName}</label>
+                    ${washSelectHtml(type, i, 'name', row.name, WASH_STAGE_CODES, 'washStage_', true)}
+                    ${row.name === 'custom' ? `<input type="text" value="${escapeHtml(row.nameCustom)}" placeholder="${t.washCustomPlaceholder}" oninput="updateWashingStageCell('${type}', ${i}, 'nameCustom', this.value)" class="input-field mt-2">` : ''}</div>`;
+                const cell = (label, inner) => `<div><label class="input-label">${label}</label>${inner}</div>`;
+
+                let fields;
+                if (!isCont) {
+                    fields = `<div class="wash-grid cols3">${nameCell}
+                        ${cell(t.temperature, numInput(row.temp, `updateWashingStageCell('jet', ${i}, 'temp', this.value)`))}
+                        ${cell(t.processTime, numInput(row.time, `updateWashingStageCell('jet', ${i}, 'time', this.value)`))}</div>`;
+                } else {
+                    const unitCell = cell(t.washUnitName, washSelectHtml(type, i, 'unit', row.unit, WASH_UNIT_CODES, 'washUnit_', false));
+                    const flowCell = cell(t.washWaterFlow, numInput(row.flow, `updateWashingStageCell('continuous', ${i}, 'flow', this.value)`));
+                    const lastCell = isSpray
+                        ? cell(t.washDwell, numInput(row.dwell, `updateWashingStageCell('continuous', ${i}, 'dwell', this.value)`))
+                        : cell(t.temperature, numInput(row.temp, `updateWashingStageCell('continuous', ${i}, 'temp', this.value)`));
+                    fields = `<div class="wash-grid cols4">${nameCell}${unitCell}${flowCell}${lastCell}</div>`;
+                    if (isSpray) {
+                        fields += `<div class="wash-spray-box"><div class="wash-spray-title">${t.washSprayTemps}</div><div class="wash-chips">
+                            ${row.sprays.map((v, j) => cell(t.washSprayN.replace('{n}', j + 1), numInput(v, `updateWashingSpray(${i}, ${j}, this.value)`))).join('')}
+                            </div><div class="wash-actions">
+                                <button type="button" onclick="addWashingSpray(${i})" class="add-row-btn">${t.washAddSpray}</button>
+                                <button type="button" onclick="removeWashingSpray(${i})" class="del-row-btn">${t.washRemoveSpray}</button>
+                            </div></div>`;
+                    }
+                }
+                html += `<div class="wash-stage ${isSpray ? 'wash-stage-spray' : ''}">
+                    <div class="wash-stage-head"><span class="wash-stage-no">${i + 1}</span><span>${t.washStageN.replace('{n}', i + 1)}</span>
+                        ${arr.length > 1 ? `<button type="button" class="wash-stage-x" onclick="removeWashingStageAt('${type}', ${i})" title="${t.removeRowGeneric}" aria-label="${t.removeRowGeneric}">×</button>` : ''}
+                    </div><div class="wash-stage-body">${fields}</div></div>`;
             });
-            html += `</tbody></table></div>
-            <div class="flex justify-center gap-2 mt-2">
+            html += `<div class="flex justify-center gap-2 mt-2">
                 <button type="button" onclick="addWashingStage('${type}')" class="add-row-btn">${t.addRowGeneric}</button>
                 <button type="button" onclick="removeWashingStage('${type}')" class="del-row-btn">${t.removeRowGeneric}</button>
             </div>`;
+            if (isCont) html += `<p class="text-xs text-gray-500 mt-2">${t.washHint}</p>`;
             container.innerHTML = html;
         }
 
+        function getWashingArr(type) { return type === 'continuous' ? washingStagesContinuous : washingStagesJet; }
+
+        // 輸入框:只更新資料與工卡,不重畫(避免打字時失去焦點)
         function updateWashingStageCell(type, index, field, value) {
-            const arr = type === 'continuous' ? washingStagesContinuous : washingStagesJet;
-            arr[index][field] = value;
+            getWashingArr(type)[index][field] = value;
             updateWorkOrder();
         }
-        function addWashingStage(type) {
-            const arr = type === 'continuous' ? washingStagesContinuous : washingStagesJet;
-            arr.push(type === 'continuous' ? { flow: '', temp: '' } : { temp: '', time: '' });
+        function updateWashingSpray(index, sprayIndex, value) {
+            washingStagesContinuous[index].sprays[sprayIndex] = value;
+            updateWorkOrder();
+        }
+        // 下拉選單:選擇會改變畫面(自行輸入框、噴淋區塊),所以要重畫
+        function setWashingStageSelect(type, index, field, value) {
+            getWashingArr(type)[index][field] = value;
             renderWashingStages(type);
+            updateWorkOrder();
+            scheduleAutoSave();
+        }
+        function addWashingSpray(index) {
+            washingStagesContinuous[index].sprays.push('');
+            renderWashingStages('continuous');
+            updateWorkOrder();
+            scheduleAutoSave();
+        }
+        function removeWashingSpray(index) {
+            const sprays = washingStagesContinuous[index].sprays;
+            if (sprays.length > 1) sprays.pop();
+            renderWashingStages('continuous');
+            updateWorkOrder();
+            scheduleAutoSave();
+        }
+        function addWashingStage(type) {
+            getWashingArr(type).push(type === 'continuous' ? newContinuousStage() : newJetStage());
+            renderWashingStages(type);
+            updateWorkOrder();
             scheduleAutoSave();
         }
         function removeWashingStage(type) {
-            const arr = type === 'continuous' ? washingStagesContinuous : washingStagesJet;
+            const arr = getWashingArr(type);
             if (arr.length > 1) arr.pop();
+            renderWashingStages(type);
+            updateWorkOrder();
+            scheduleAutoSave();
+        }
+        function removeWashingStageAt(type, index) {
+            const arr = getWashingArr(type);
+            if (arr.length > 1) arr.splice(index, 1);
             renderWashingStages(type);
             updateWorkOrder();
             scheduleAutoSave();
@@ -2277,35 +2375,56 @@ if (woEstTimeEl) {
             const methodNames = { 'continuous': t.washingContinuous, 'jet': t.washingJet };
             document.getElementById('woWashingMethodName').textContent = methodNames[method] || '';
 
+            const th = (label, style) => `<th class="border border-gray-300 px-2 py-1.5 text-left" ${style ? `style="${style}"` : ''}>${label}</th>`;
+            const td = (inner, extra) => `<td class="border border-gray-300 px-2 py-1.5 ${extra || ''}">${inner}</td>`;
+            // 段名稱粗體、單元小字放下面;兩個都沒填顯示 "-"
+            const nameUnitCell = (row, showUnit) => {
+                const name = escapeHtml(washStageLabel(row));
+                const unit = showUnit ? escapeHtml(washUnitLabel(row)) : '';
+                if (!name && !unit) return td('-');
+                return td(`${name ? `<div class="font-semibold">${name}</div>` : ''}${unit ? `<div class="text-xs text-gray-500">${unit}</div>` : ''}`);
+            };
+
             const contentEl = document.getElementById('woWashingContent');
             if (method === 'continuous') {
                 const speed = document.getElementById('washingRunningSpeed')?.value;
                 let html = `<p class="text-sm text-gray-600 mb-2">${t.runningSpeedWashing}: <span class="font-semibold">${speed || '-'}</span></p>`;
                 html += `<table class="w-full text-sm"><thead><tr class="bg-gray-100">
-                    <th class="border border-gray-300 px-2 py-1.5 text-left" style="width:20%;">${t.stage}</th>
-                    <th class="border border-gray-300 px-2 py-1.5 text-left">${t.waterFlow}</th>
-                    <th class="border border-gray-300 px-2 py-1.5 text-left">${t.temperature}</th>
+                    ${th('#', 'width:8%;')}${th(t.washStageUnitHeader)}${th(t.washWaterFlow)}${th(t.temperature)}${th(t.washDwell)}
                 </tr></thead><tbody>`;
                 washingStagesContinuous.forEach((row, i) => {
+                    const isSpray = row.unit === 'sprayBox';
+                    let tempCell;
+                    if (isSpray) {
+                        const temps = row.sprays.map(v => (v !== '' && v !== null && v !== undefined) ? escapeHtml(v) : '-');
+                        const allEmpty = temps.every(v => v === '-');
+                        const caption = row.sprays.length > 1 ? t.washSprayCaption.replace('{n}', row.sprays.length) : t.washSprayCaptionOne;
+                        tempCell = allEmpty ? '-' : `<div>${temps.join(' / ')}</div><div class="text-xs text-gray-500">${caption}</div>`;
+                    } else {
+                        tempCell = escapeHtml(row.temp) || '-';
+                    }
                     html += `<tr>
-                        <td class="border border-gray-300 px-2 py-1.5 text-center font-semibold">${i + 1}</td>
-                        <td class="border border-gray-300 px-2 py-1.5">${row.flow || '-'}</td>
-                        <td class="border border-gray-300 px-2 py-1.5">${row.temp || '-'}</td>
+                        ${td(i + 1, 'text-center font-semibold')}
+                        ${nameUnitCell(row, true)}
+                        ${td(escapeHtml(row.flow) || '-')}
+                        ${td(tempCell)}
+                        ${td(isSpray ? (escapeHtml(row.dwell) || '-') : '-')}
                     </tr>`;
                 });
                 html += `</tbody></table>`;
                 contentEl.innerHTML = html;
             } else {
-                let html = `<table class="w-full text-sm"><thead><tr class="bg-gray-100">
-                    <th class="border border-gray-300 px-2 py-1.5 text-left" style="width:20%;">${t.stage}</th>
-                    <th class="border border-gray-300 px-2 py-1.5 text-left">${t.temperature}</th>
-                    <th class="border border-gray-300 px-2 py-1.5 text-left">${t.processTime}</th>
+                const ratio = (document.getElementById('washingBathRatio')?.value || '').trim();
+                let html = `<p class="text-sm text-gray-600 mb-2">${t.washBathRatioLabel}: <span class="font-semibold">${ratio ? '1 : ' + escapeHtml(ratio) : '-'}</span></p>`;
+                html += `<table class="w-full text-sm"><thead><tr class="bg-gray-100">
+                    ${th('#', 'width:8%;')}${th(t.washStageHeader)}${th(t.temperature)}${th(t.processTime)}
                 </tr></thead><tbody>`;
                 washingStagesJet.forEach((row, i) => {
                     html += `<tr>
-                        <td class="border border-gray-300 px-2 py-1.5 text-center font-semibold">${i + 1}</td>
-                        <td class="border border-gray-300 px-2 py-1.5">${row.temp || '-'}</td>
-                        <td class="border border-gray-300 px-2 py-1.5">${row.time || '-'}</td>
+                        ${td(i + 1, 'text-center font-semibold')}
+                        ${nameUnitCell(row, false)}
+                        ${td(escapeHtml(row.temp) || '-')}
+                        ${td(escapeHtml(row.time) || '-')}
                     </tr>`;
                 });
                 html += `</tbody></table>`;
