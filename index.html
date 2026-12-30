@@ -792,8 +792,9 @@
         .wash-spray-title { font-size: 0.8125rem; font-weight: 700; color: var(--blue); margin-bottom: 8px; }
         .wash-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .wash-chips .input-label { font-size: 0.75rem; margin-bottom: 3px; }
-        .wash-seg { display: inline-flex; vertical-align: middle; margin-left: 6px; border: 1.5px solid var(--blue); border-radius: 999px; overflow: hidden; }
-        .wash-seg button { border: none; background: var(--paper); color: var(--blue); font-size: 0.7rem; font-weight: 700; padding: 2px 9px; cursor: pointer; }
+        .wash-seg { display: inline-flex; vertical-align: middle; margin-left: 4px; border: 1.5px solid var(--blue); border-radius: 999px; overflow: hidden; }
+        .wash-seg button { border: none; background: var(--paper); color: var(--blue); font-size: 0.65rem; font-weight: 700; padding: 2px 6px; cursor: pointer; white-space: nowrap; }
+        .wash-water-label { white-space: nowrap; }
         .wash-seg button.a { background: var(--blue); color: #fff; }
         .wash-actions { display: flex; justify-content: center; gap: 14px; margin-top: 8px; }
 
@@ -1813,7 +1814,7 @@
             </div>
 
             <div class="mt-5 sm:mt-6 pt-4 border-t border-gray-200 print:hidden flex items-center justify-between">
-                <span class="text-xs text-gray-300">v1.28.0</span>
+                <span class="text-xs text-gray-300">v1.28.3</span>
                 <a href="https://everlight-ccbu.com/" target="_blank" rel="noopener" class="text-xs text-gray-400 hover:text-blue-500 transition-colors">everlight-ccbu.com</a>
             </div>
         </div>
@@ -1839,11 +1840,10 @@
 
             <div class="ai-step">
                 <div class="ai-step-title"><span class="ai-step-no">2</span><span data-i18n="aiStep2Title">貼上 AI 回覆的代碼</span></div>
-                <p class="ai-step-desc" data-i18n="aiStep2Desc">把 AI 回覆的整段代碼複製，貼在下面（前後多了文字也沒關係）</p>
+                <p class="ai-step-desc" data-i18n="aiStep2Desc">把 AI 回覆的整段代碼複製，貼在下面（前後多了文字也沒關係），貼上後會自動解析。沒讀到的欄位可以手動補，或指定缺哪幾段再追問 AI。</p>
                 <textarea id="aiPasteBox" class="input-field ai-paste" placeholder="CPB1{...}" oninput="scheduleAiParse()"></textarea>
-                <div class="flex items-center justify-between mt-2">
+                <div class="mt-2">
                     <p id="aiParseError" class="ai-error hidden"></p>
-                    <button type="button" class="ai-btn ghost ml-auto" onclick="parseAiImport()"><span data-i18n="aiParseBtn">解析</span></button>
                 </div>
             </div>
 

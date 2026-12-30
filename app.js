@@ -1283,7 +1283,7 @@
                 } else {
                     const unitCell = cell(t.washUnitName, washSelectHtml(type, i, 'unit', row.unit, WASH_UNIT_CODES, 'washUnit_', false));
                     const flowSeg = `<span class="wash-seg"><button type="button" class="${row.flowUnit !== 'Lkg' ? 'a' : ''}" onclick="setWashingStageSelect('continuous', ${i}, 'flowUnit', '')">${t.washUnitLmin}</button><button type="button" class="${row.flowUnit === 'Lkg' ? 'a' : ''}" onclick="setWashingStageSelect('continuous', ${i}, 'flowUnit', 'Lkg')">${t.washUnitLkg}</button></span>`;
-                    const flowCell = `<div><label class="input-label">${t.washWater} ${flowSeg}</label>${numInput(row.flow, `updateWashingStageCell('continuous', ${i}, 'flow', this.value)`)}</div>`;
+                    const flowCell = `<div><label class="input-label wash-water-label">${t.washWater}${flowSeg}</label>${numInput(row.flow, `updateWashingStageCell('continuous', ${i}, 'flow', this.value)`)}</div>`;
                     const lastCell = isSpray
                         ? cell(t.washDwell, numInput(row.dwell, `updateWashingStageCell('continuous', ${i}, 'dwell', this.value)`))
                         : cell(t.temperature, numInput(row.temp, `updateWashingStageCell('continuous', ${i}, 'temp', this.value)`));
@@ -2384,7 +2384,7 @@ if (woEstTimeEl) {
                 const name = escapeHtml(washStageLabel(row));
                 const unit = showUnit ? escapeHtml(washUnitLabel(row)) : '';
                 if (!name && !unit) return td('-');
-                return td(`${name ? `<div class="font-semibold">${name}</div>` : ''}${unit ? `<div class="text-xs text-gray-500">${unit}</div>` : ''}`);
+                return td(`${name ? `<div class="font-semibold">${name}</div>` : ''}${unit ? `<div class="text-xs text-gray-500" style="white-space:nowrap;">${unit}</div>` : ''}`);
             };
 
             const contentEl = document.getElementById('woWashingContent');
@@ -2392,7 +2392,7 @@ if (woEstTimeEl) {
                 const speed = document.getElementById('washingRunningSpeed')?.value;
                 let html = `<p class="text-sm text-gray-600 mb-2">${t.runningSpeedWashing}: <span class="font-semibold">${speed || '-'}</span></p>`;
                 html += `<table class="w-full text-sm"><thead><tr class="bg-gray-100">
-                    ${th('#', 'width:8%;')}${th(t.washStageUnitHeader)}${th(t.washWater)}${th(t.temperature)}${th(t.washDwell)}
+                    ${th('#', 'width:6%;')}${th(t.washStageUnitHeader, 'width:29%;')}${th(t.washWater, 'width:15%;')}${th(t.temperature, 'width:31%;')}${th(t.washDwell, 'width:19%;')}
                 </tr></thead><tbody>`;
                 washingStagesContinuous.forEach((row, i) => {
                     const isSpray = row.unit === 'sprayBox';
@@ -2401,14 +2401,14 @@ if (woEstTimeEl) {
                         const temps = row.sprays.map(v => (v !== '' && v !== null && v !== undefined) ? escapeHtml(v) : '-');
                         const allEmpty = temps.every(v => v === '-');
                         const caption = row.sprays.length > 1 ? t.washSprayCaption.replace('{n}', row.sprays.length) : t.washSprayCaptionOne;
-                        tempCell = allEmpty ? '-' : `<div>${temps.join(' / ')}</div><div class="text-xs text-gray-500">${caption}</div>`;
+                        tempCell = allEmpty ? '-' : `<div>${temps.join('/<wbr>')}</div><div class="text-xs text-gray-500">${caption}</div>`;
                     } else {
                         tempCell = escapeHtml(row.temp) || '-';
                     }
                     html += `<tr>
                         ${td(i + 1, 'text-center font-semibold')}
                         ${nameUnitCell(row, true)}
-                        ${td(row.flow !== '' && row.flow !== null && row.flow !== undefined ? `${escapeHtml(row.flow)} <span class="text-xs text-gray-500">${row.flowUnit === 'Lkg' ? 'L/kg' : 'L/min'}</span>` : '-')}
+                        ${td(row.flow !== '' && row.flow !== null && row.flow !== undefined ? `${escapeHtml(row.flow)} <span class="text-xs text-gray-500">${row.flowUnit === 'Lkg' ? 'L/kg' : 'L/min'}</span>` : '-', 'whitespace-nowrap')}
                         ${td(tempCell)}
                         ${td(isSpray ? (escapeHtml(row.dwell) || '-') : '-')}
                     </tr>`;
