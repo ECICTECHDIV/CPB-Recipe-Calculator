@@ -116,7 +116,7 @@
             if (washingMethodVal === 'continuous') renderWashingStages('continuous');
             else if (washingMethodVal === 'jet') renderWashingStages('jet');
             renderWorkOrderWashing();
-            if (aiImportParsed) renderAiPreview();
+            renderAiPreview(); // 沒有解析結果時也要重畫,第 3 步的空白提示才會跟著語言切換
         }
         
         const DYE_ALKALI_RATIO = 4;
@@ -151,6 +151,13 @@
                 return 'D:' + nc + (nc === 'custom' ? ':' + (document.getElementById('customBaumeD').value || '') : '') + dyeKey;
             }
             return method + dyeKey;
+        }
+
+        // 目前畫面上染料配方總濃度(跟 calculate() 內的 totalDye 同一算法),供比對鹼劑表是否需要重畫
+        function currentTotalDyeValue() {
+            let sum = 0;
+            document.querySelectorAll('.dye-recipe').forEach(i => { sum += parseFloat(i.value) || 0; });
+            return sum;
         }
 
         function capturePreservedAlkaliActuals(method, totalDye) {
@@ -335,7 +342,7 @@
                 <div class="relative">
                     <img src="${photo.src}" onclick="openPhotoLightbox(${i})" class="w-full aspect-square object-cover rounded-lg border border-gray-200 mb-1 cursor-zoom-in">
                     <button type="button" onclick="deleteResultPhoto(${i})" class="print:hidden absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full flex items-center justify-center text-sm font-bold shadow hover:bg-red-600">×</button>
-                    <input type="text" value="${(photo.caption || '').replace(/"/g, '&quot;')}" placeholder="${t.photoCaptionPlaceholder}" oninput="updatePhotoCaption(${i}, this.value)" style="line-height:1.6;" class="w-full px-2 py-1.5 text-xs border border-gray-300 rounded focus:border-blue-500 focus:outline-none">
+                    <input type="text" value="${escapeHtml(photo.caption)}" placeholder="${t.photoCaptionPlaceholder}" oninput="updatePhotoCaption(${i}, this.value)" style="line-height:1.6;" class="w-full px-2 py-1.5 text-xs border border-gray-300 rounded focus:border-blue-500 focus:outline-none">
                 </div>
             `).join('');
             renderWorkOrderResult();
@@ -361,6 +368,16 @@
             resultPhotos.splice(index, 1);
             renderResultPhotosGrid();
             scheduleAutoSave();
+        }
+
+        // 刪除前確認:只有「要被刪掉的那一筆已經有填內容」才跳確認,空白的直接刪
+        function isFilledVal(v) { return v !== '' && v !== null && v !== undefined && String(v).trim() !== ''; }
+        function confirmRemoveIfFilled(filled) {
+            return !filled || confirm(translations[currentLang].confirmDeleteFilled);
+        }
+        function washStageFilled(row) {
+            return ['name', 'nameCustom', 'unit', 'flow', 'temp', 'dwell', 'time'].some(k => isFilledVal(row[k]))
+                || (Array.isArray(row.sprays) && row.sprays.some(isFilledVal));
         }
 
         function getNameOrPlaceholder(inputEl) {
@@ -469,6 +486,7 @@
         }
         
         function applyRecipeData(recipeData) {
+            lastAlkaliRenderKey = null; // 載入新資料時,不沿用上一份配方留下的「實際配方」
             document.getElementById('customerName').value = recipeData.customerName || '';
             document.getElementById('colorOrder').value = recipeData.colorOrder || [recipeData.colorName, recipeData.orderNo].filter(Boolean).join(' / ') || '';
             document.getElementById('fabricType').value = recipeData.fabricType || '';
@@ -491,10 +509,13 @@
                 fabricFieldTouchOrder = [];
             }
             
-            document.getElementById('dyeSolution').value = recipeData.dyeSolution || '';
-            document.getElementById('dyeSolution').dataset.userModified = 'true';
-            document.getElementById('alkaliSolution').value = recipeData.alkaliSolution || '';
-            document.getElementById('alkaliSolution').dataset.userModified = 'true';
+            // 染液量/鹼液量:先當成「依布量自動帶入」;等 calculate() 算出自動值後,
+            // 只有存檔值跟自動值不同(使用者當初手動改過)才鎖成手動,這樣載入後改布量仍會連動
+            ['dyeSolution', 'alkaliSolution'].forEach(id => {
+                const el = document.getElementById(id);
+                el.value = '';
+                delete el.dataset.userModified;
+            });
             
             rebuildRecipeRows('dye', recipeData.dyeRecipes);
             rebuildRecipeRows('aux', recipeData.auxRecipes);
@@ -518,6 +539,18 @@
             handleAlkaliTypeChange('D');
             
             calculate();
+            ['dyeSolution', 'alkaliSolution'].forEach(id => {
+                const saved = recipeData[id];
+                const el = document.getElementById(id);
+                const sv = parseFloat(saved);
+                if (saved === undefined || saved === null || saved === '' || isNaN(sv)) return;
+                const auto = parseFloat(el.value);
+                if (isNaN(auto) || Math.abs(auto - sv) > 0.005) {
+                    el.value = saved;
+                    el.dataset.userModified = 'true';
+                }
+            });
+            calculate();
 
             if (recipeData.alkaliActuals) {
                 ALKALI_ACTUAL_INPUT_IDS.forEach(id => {
@@ -527,7 +560,7 @@
                         el.value = val;
                     }
                 });
-                lastAlkaliRenderKey = computeAlkaliRenderKey(document.getElementById('alkaliMethod').value);
+                lastAlkaliRenderKey = computeAlkaliRenderKey(document.getElementById('alkaliMethod').value, currentTotalDyeValue());
                 calculateAlkaliQuantities();
             }
 
@@ -606,6 +639,10 @@
             if (!setSavedRecipes(recipes)) return;
             
             updateRecipeList();
+            if (recipeName === loadedRecipeName) {
+                loadedRecipeName = '';
+                document.getElementById('recipeNameInput').placeholder = translations[currentLang].saveRecipePlaceholder;
+            }
             alert(currentLang === 'zh' ? '配方刪除成功!' : 'Recipe deleted successfully!');
         }
         
@@ -715,7 +752,7 @@
                 const headers = zh ? ['染料用量 (g/l)', '純鹼 (g/l)', '液鹼 50% (cc/l)'] : ['Dye (g/l)', 'Soda Ash (g/l)', 'NaOH 50% (cc/l)'];
                 let rows = '';
                 tropicalRegionNaOH.ranges.forEach(r => {
-                    const inRange = totalDye > 0 && totalDye >= r.min - 1e-9 && totalDye <= r.max + 1e-9;
+                    const inRange = totalDye > 0 && (r.min === -Infinity || totalDye > r.min + 1e-9) && totalDye <= r.max + 1e-9; // 下限不含、上限含(跟查表邏輯一致,邊界值只反白一列)
                     const label = r.min === -Infinity ? `≤${r.max}` : (r.max === Infinity ? `≥${r.min}` : `${r.min}~${r.max}`);
                     rows += `<tr class="${inRange ? 'bg-yellow-50 font-bold' : ''}">
                         <td class="border px-2 py-1 text-center">${label}</td>
@@ -764,17 +801,24 @@
             button.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span class="ml-2">Processing...</span>';
             button.disabled = true;
             
+            // 還原用的原始樣式先存好(放在 try 外面,失敗時 catch 也能還原)
+            const workOrder = document.getElementById('workOrderSection');
+            const originalWidth = workOrder.style.width;
+            const originalMaxWidth = workOrder.style.maxWidth;
+            const originalMinWidth = workOrder.style.minWidth;
+            const originalBorder = workOrder.style.border;
+            const originalPadding = workOrder.style.padding;
+            const restoreWorkOrderStyle = () => {
+                workOrder.style.width = originalWidth;
+                workOrder.style.maxWidth = originalMaxWidth;
+                workOrder.style.minWidth = originalMinWidth;
+                workOrder.style.border = originalBorder;
+                workOrder.style.padding = originalPadding;
+            };
             const tempDisplay = button.style.display;
             button.style.display = 'none';
 
             try {
-                const workOrder = document.getElementById('workOrderSection');
-                
-                const originalWidth = workOrder.style.width;
-                const originalMaxWidth = workOrder.style.maxWidth;
-                const originalMinWidth = workOrder.style.minWidth;
-                const originalBorder = workOrder.style.border;
-                const originalPadding = workOrder.style.padding;
                 
                 workOrder.style.width = '794px'; 
                 workOrder.style.maxWidth = '794px';
@@ -834,10 +878,7 @@
             } catch (err) {
                 console.error('Error generating image:', err);
                 
-                const workOrder = document.getElementById('workOrderSection');
-                workOrder.style.width = '';
-                workOrder.style.maxWidth = '';
-                workOrder.style.border = '';
+                restoreWorkOrderStyle();
                 
                 button.style.display = tempDisplay;
                 button.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg><span class="ml-2">Failed</span>';
@@ -1201,8 +1242,8 @@
             </tr></thead><tbody>`;
             rows.forEach((row, i) => {
                 html += `<tr>
-                    <td class="border border-gray-300 px-2 py-1.5"><input type="text" value="${(row.name || '').replace(/"/g, '&quot;')}" placeholder="${t.chemicalNamePlaceholder}${i + 1}" oninput="updatePretreatmentRecipeCell('${key}', ${i}, 'name', this.value)" class="w-full input-field"></td>
-                    <td class="border border-gray-300 px-2 py-1.5"><input type="number" value="${row.value || ''}" min="0" oninput="updatePretreatmentRecipeCell('${key}', ${i}, 'value', this.value)" class="w-full input-field number-display"></td>
+                    <td class="border border-gray-300 px-2 py-1.5"><input type="text" value="${escapeHtml(row.name)}" placeholder="${t.chemicalNamePlaceholder}${i + 1}" oninput="updatePretreatmentRecipeCell('${key}', ${i}, 'name', this.value)" class="w-full input-field"></td>
+                    <td class="border border-gray-300 px-2 py-1.5"><input type="number" value="${escapeHtml(row.value)}" min="0" oninput="updatePretreatmentRecipeCell('${key}', ${i}, 'value', this.value)" class="w-full input-field number-display"></td>
                 </tr>`;
             });
             html += `</tbody></table></div>
@@ -1223,7 +1264,12 @@
             scheduleAutoSave();
         }
         function removePretreatmentRecipeRow(key) {
-            if (pretreatmentRecipes[key].length > 1) pretreatmentRecipes[key].pop();
+            const prArr = pretreatmentRecipes[key];
+            if (prArr.length > 1) {
+                const last = prArr[prArr.length - 1];
+                if (!confirmRemoveIfFilled(isFilledVal(last.name) || isFilledVal(last.value))) return;
+                prArr.pop();
+            }
             renderPretreatmentRecipeTable(key);
             updateWorkOrder();
             scheduleAutoSave();
@@ -1336,7 +1382,10 @@
         }
         function removeWashingSpray(index) {
             const sprays = washingStagesContinuous[index].sprays;
-            if (sprays.length > 1) sprays.pop();
+            if (sprays.length > 1) {
+                if (!confirmRemoveIfFilled(isFilledVal(sprays[sprays.length - 1]))) return;
+                sprays.pop();
+            }
             renderWashingStages('continuous');
             updateWorkOrder();
             scheduleAutoSave();
@@ -1349,14 +1398,20 @@
         }
         function removeWashingStage(type) {
             const arr = getWashingArr(type);
-            if (arr.length > 1) arr.pop();
+            if (arr.length > 1) {
+                if (!confirmRemoveIfFilled(washStageFilled(arr[arr.length - 1]))) return;
+                arr.pop();
+            }
             renderWashingStages(type);
             updateWorkOrder();
             scheduleAutoSave();
         }
         function removeWashingStageAt(type, index) {
             const arr = getWashingArr(type);
-            if (arr.length > 1) arr.splice(index, 1);
+            if (arr.length > 1) {
+                if (!confirmRemoveIfFilled(washStageFilled(arr[index]))) return;
+                arr.splice(index, 1);
+            }
             renderWashingStages(type);
             updateWorkOrder();
             scheduleAutoSave();
@@ -1372,7 +1427,7 @@
             const inputClass = isDye ? 'dye-recipe' : 'aux-recipe';
             const quantityClass = isDye ? 'dye-quantity' : 'aux-quantity';
             const extraAttr = isDye ? 'max="150"' : 'step="0.1"';
-            const nameVal = (presetName || '').replace(/"/g, '&quot;');
+            const nameVal = escapeHtml(presetName);
             const numVal = (presetValue !== undefined && presetValue !== null) ? presetValue : '';
             const listAttr = isDye ? 'list="dyeNameSuggestions"' : '';
 
@@ -1381,7 +1436,7 @@
             tr.dataset.rowType = type;
             tr.innerHTML = `
                 <td class="border border-gray-200 px-3 sm:px-4 py-2"><input type="text" value="${nameVal}" placeholder="${namePlaceholder}" ${listAttr} class="w-full px-2 py-1.5 text-sm font-medium border border-gray-300 rounded focus:border-blue-500 focus:outline-none"></td>
-                <td class="border border-gray-200 px-3 sm:px-4 py-2 bg-amber-50"><input type="number" value="${numVal}" placeholder="0" ${extraAttr} min="0" oninput="calculate()" class="${inputClass} w-full px-2 py-1.5 text-sm font-medium border border-gray-300 rounded focus:border-blue-500 focus:outline-none"></td>
+                <td class="border border-gray-200 px-3 sm:px-4 py-2 bg-amber-50"><input type="number" value="${escapeHtml(numVal)}" placeholder="0" ${extraAttr} min="0" oninput="calculate()" class="${inputClass} w-full px-2 py-1.5 text-sm font-medium border border-gray-300 rounded focus:border-blue-500 focus:outline-none"></td>
                 <td class="border border-gray-200 px-3 sm:px-4 py-2 bg-emerald-50 font-semibold number-display text-right ${quantityClass}">0.00</td>
             `;
             tbody.insertBefore(tr, anchor);
@@ -1406,7 +1461,10 @@
                 alert(translations[currentLang].minRowWarning);
                 return;
             }
-            rows[rows.length - 1].remove();
+            const lastRow = rows[rows.length - 1];
+            const lastFilled = isFilledVal(lastRow.querySelector('input[type="text"]')?.value) || isFilledVal(lastRow.querySelector('input[type="number"]')?.value);
+            if (!confirmRemoveIfFilled(lastFilled)) return;
+            lastRow.remove();
             calculate();
             scheduleAutoSave();
         }
@@ -1436,14 +1494,14 @@
             const theoretical = fabricQty * pickUp / 100;
             document.getElementById('theoreticalSolution').textContent = formatNumber(theoretical) + ' ltr';
 
-            // 預估軋染時間 = 長度 ÷ 車速,兩個都要有正數值才顯示,缺一個就代表使用者不需要這個功能
+            // 預估壓染時間 = 長度 ÷ 車速,兩個都要有正數值才顯示,缺一個就代表使用者不需要這個功能
             const runningSpeed = parseFloat(document.getElementById('runningSpeed').value) || 0;
             const fabricLengthVal = parseFloat(document.getElementById('fabricLength').value) || 0;
             const estimatedTimeBox = document.getElementById('estimatedTimeBox');
             if (runningSpeed > 0 && fabricLengthVal > 0) {
-                const totalMinutes = fabricLengthVal / runningSpeed;
+                const totalMinutes = Math.round(fabricLengthVal / runningSpeed);
                 const hours = Math.floor(totalMinutes / 60);
-                const minutes = Math.round(totalMinutes % 60);
+                const minutes = totalMinutes % 60;
                 const timeText = currentLang === 'zh' ? `${hours} 小時 ${minutes} 分鐘` : `${hours}h ${minutes}min`;
                 document.getElementById('estimatedRunTime').textContent = timeText;
                 estimatedTimeBox.classList.remove('hidden');
@@ -1451,7 +1509,7 @@
                 estimatedTimeBox.classList.add('hidden');
             }
 
-            // 布量、軋吸率兩個都要有實際填的正數值,才顯示後面的配方與計算內容;
+            // 布量、壓吸率兩個都要有實際填的正數值,才顯示後面的配方與計算內容;
             // 只要還有一個是空的/0,就先顯示提示卡片,不要讓使用者看到一整排 0.00 的困惑畫面
             const planSection = document.getElementById('planSection');
             const fabricInputPrompt = document.getElementById('fabricInputPrompt');
@@ -1466,7 +1524,7 @@
                 // 所以這兩個跟方法/NaOH類型選擇有關的提示還是要照常更新,不能因為提早 return 就卡住
                 updateCurrentMethodBanner();
                 renderAlkaliBasisTable();
-                return; // 布量/軋吸率還沒填好,後面的計算跟 DOM 更新都還沒有意義,先不繼續跑
+                return; // 布量/壓吸率還沒填好,後面的計算跟 DOM 更新都還沒有意義,先不繼續跑
             }
 
             // Calculate theoretical split using DYE_ALKALI_RATIO
@@ -1861,8 +1919,8 @@
             banner.textContent = `${prefix}${methodNames[method]} · ${typeLabel}`;
         }
 
-        // ========== 染色完成記錄:軋吸結束時間 + 建議水洗時間 ==========
-        // 這個區塊的輸入(軋吸結束時間)不屬於配方本身,不存進 localStorage,
+        // ========== 染色完成記錄:壓吸結束時間 + 建議水洗時間 ==========
+        // 這個區塊的輸入(壓吸結束時間)不屬於配方本身,不存進 localStorage,
         // 每次載入配方都是空的——使用者染完那批之後現開現填,按「現在」或手動輸入都可以
 
         // 「現在」按鈕:帶入當下的日期+時間,格式要符合 datetime-local 輸入框要求(YYYY-MM-DDTHH:mm)
@@ -1884,7 +1942,7 @@
             return `${month}/${day} ${hh}:${mm}`;
         }
 
-        // 建議水洗時間 = 軋吸結束時間 + 堆置時間(小時)。兩個值都要有效才算,
+        // 建議水洗時間 = 壓吸結束時間 + 堆置時間(小時)。兩個值都要有效才算,
         // 缺一個就回傳 null,呼叫端據此決定要不要顯示結果
         function computeSuggestedWashTime() {
             const paddingEndVal = document.getElementById('paddingEndTime')?.value;
@@ -1922,6 +1980,13 @@
             }
         }
 
+        // 工卡讀「實際配方」:欄位空白或不是數字才用建議值;使用者明確填 0 就是 0
+        function actualOrSuggested(id, suggested) {
+            const raw = document.getElementById(id)?.value;
+            const v = parseFloat(raw);
+            return (raw === '' || raw === null || raw === undefined || isNaN(v)) ? suggested : v;
+        }
+
         // Update Work Order Summary - Fixed format with 4 dye rows + 3 auxiliary rows
         function updateWorkOrder() {
             updateCurrentMethodBanner();
@@ -1930,7 +1995,7 @@
             const t = translations[currentLang];
             
             const today = new Date();
-            const dateStr = today.toISOString().split('T')[0];
+            const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`; // 用本地日期(toISOString 是 UTC,台灣 00:00-08:00 會差一天)
             document.getElementById('woDate').textContent = dateStr;
             
             // Customer information
@@ -1944,7 +2009,7 @@ document.getElementById('woColorOrder').textContent = colorOrder;
 document.getElementById('woFabricType').textContent = fabricType;
 document.getElementById('woBatchTime').textContent = batchTime + ' ' + (currentLang === 'zh' ? '小時' : 'hrs');
 
-// 車速 + 預估軋吸時間(車速+布長都有填才算得出時間),顯示在工卡第五排,車速在左、預估時間在右
+// 車速 + 預估壓吸時間(車速+布長都有填才算得出時間),顯示在工卡第五排,車速在左、預估時間在右
 const runningSpeedWO = parseFloat(document.getElementById('runningSpeed')?.value) || 0;
 const fabricLengthWO = parseFloat(document.getElementById('fabricLength')?.value) || 0;
 const woRunningSpeedEl = document.getElementById('woRunningSpeed');
@@ -1954,9 +2019,9 @@ if (woRunningSpeedEl) {
 const woEstTimeEl = document.getElementById('woEstimatedTime');
 if (woEstTimeEl) {
     if (runningSpeedWO > 0 && fabricLengthWO > 0) {
-        const totalMinutesWO = fabricLengthWO / runningSpeedWO;
+        const totalMinutesWO = Math.round(fabricLengthWO / runningSpeedWO);
         const hoursWO = Math.floor(totalMinutesWO / 60);
-        const minutesWO = Math.round(totalMinutesWO % 60);
+        const minutesWO = totalMinutesWO % 60;
         woEstTimeEl.textContent = currentLang === 'zh' ? `${hoursWO} 小時 ${minutesWO} 分鐘` : `${hoursWO}h ${minutesWO}min`;
     } else {
         woEstTimeEl.textContent = '-';
@@ -2029,7 +2094,7 @@ if (woEstTimeEl) {
                 
                 dyeTableBody.innerHTML += `
                     <tr>
-                        <td class="border border-gray-300 px-2 sm:px-3 py-2">${name}</td>
+                        <td class="border border-gray-300 px-2 sm:px-3 py-2">${escapeHtml(name)}</td>
                         <td class="border border-gray-300 px-2 sm:px-3 py-2">${recipe > 0 ? formatNumber(recipe) : '-'}</td>
                         <td class="border border-gray-300 px-2 sm:px-3 py-2 font-semibold">${recipe > 0 ? formatNumber(quantity) : '-'}</td>
                     </tr>
@@ -2058,7 +2123,7 @@ if (woEstTimeEl) {
                 
                 dyeTableBody.innerHTML += `
                     <tr class="bg-blue-50">
-                        <td class="border border-gray-300 px-2 sm:px-3 py-2">${name}</td>
+                        <td class="border border-gray-300 px-2 sm:px-3 py-2">${escapeHtml(name)}</td>
                         <td class="border border-gray-300 px-2 sm:px-3 py-2">${recipe > 0 ? formatNumber(recipe) : '-'}</td>
                         <td class="border border-gray-300 px-2 sm:px-3 py-2 font-semibold">${recipe > 0 ? formatNumber(quantity) : '-'}</td>
                     </tr>
@@ -2075,7 +2140,7 @@ if (woEstTimeEl) {
                 // Method A
                 const totalDyeForWO = parseFloat(document.getElementById('totalDyeConc')?.textContent) || 0;
                 const { alkaliType, naohData, sodaAshLabel, sodaAshSuggested, naohLabel, naohSuggested, naohUnit } = computeMethodASuggestion(totalDyeForWO);
-                const sodaAshActual = parseFloat(document.getElementById('sodaAshActualA')?.value) || sodaAshSuggested;
+                const sodaAshActual = actualOrSuggested('sodaAshActualA', sodaAshSuggested);
                 const sodaAshQty = sodaAshActual * MOTHER_LIQUOR_ALKALI_MULTIPLIER * alkaliSol;
                 
                 const naohActual = parseFloat(document.getElementById('naohActualA')?.value) || 0;
@@ -2119,7 +2184,7 @@ if (woEstTimeEl) {
                 // Method B
                 const totalDye = parseFloat(document.getElementById('totalDyeConc')?.textContent) || 0;
                 const { naohConc, naohData, silicateConc, silicateSuggested, naohLabel, naohSuggested, naohUnit } = computeMethodBSuggestion(totalDye);
-                const silicateActual = parseFloat(document.getElementById('silicateActualB')?.value) || silicateSuggested;
+                const silicateActual = actualOrSuggested('silicateActualB', silicateSuggested);
                 const silicateQty = silicateActual * MOTHER_LIQUOR_ALKALI_MULTIPLIER * alkaliSol;
                 
                 const naohActual = parseFloat(document.getElementById('naohActualB')?.value) || 0;
@@ -2165,7 +2230,7 @@ if (woEstTimeEl) {
                 // Method C
                 const totalDye = parseFloat(document.getElementById('totalDyeConc')?.textContent) || 0;
                 const { naohConc, naohData, silicateConc, silicateSuggested, naohLabel, naohSuggested, naohUnit } = computeMethodCSuggestion(totalDye);
-                const silicateActual = parseFloat(document.getElementById('silicateActualC')?.value) || silicateSuggested;
+                const silicateActual = actualOrSuggested('silicateActualC', silicateSuggested);
                 const silicateQty = silicateActual * MOTHER_LIQUOR_ALKALI_MULTIPLIER * alkaliSol;
                 
                 const naohActual = parseFloat(document.getElementById('naohActualC')?.value) || 0;
@@ -2211,7 +2276,7 @@ if (woEstTimeEl) {
                 // Method D
                 const totalDye = parseFloat(document.getElementById('totalDyeConc')?.textContent) || 0;
                 const { naohConc, naohData, sodaAshLabel, sodaAshSuggested, naohLabel, naohSuggested, naohUnit } = computeMethodDSuggestion(totalDye);
-                const sodaAshActual = parseFloat(document.getElementById('sodaAshActualD')?.value) || sodaAshSuggested;
+                const sodaAshActual = actualOrSuggested('sodaAshActualD', sodaAshSuggested);
                 const sodaAshQty = sodaAshActual * MOTHER_LIQUOR_ALKALI_MULTIPLIER * alkaliSol;
                 
                 const naohActual = parseFloat(document.getElementById('naohActualD')?.value) || 0;
@@ -2283,7 +2348,7 @@ if (woEstTimeEl) {
             grid.innerHTML = resultPhotos.map(photo => `
                 <div>
                     <img src="${photo.src}" class="w-full aspect-square object-cover" style="border:1px solid #999;">
-                    ${photo.caption ? `<p class="text-xs text-center text-gray-600 mt-1">${photo.caption.replace(/</g, '&lt;')}</p>` : ''}
+                    ${photo.caption ? `<p class="text-xs text-center text-gray-600 mt-1">${escapeHtml(photo.caption)}</p>` : ''}
                 </div>
             `).join('');
 
@@ -2340,7 +2405,7 @@ if (woEstTimeEl) {
                 } else {
                     filledRows.forEach(r => {
                         html += `<tr>
-                            <td class="border border-gray-300 px-2 py-1.5">${r.name || '-'}</td>
+                            <td class="border border-gray-300 px-2 py-1.5">${escapeHtml(r.name) || '-'}</td>
                             <td class="border border-gray-300 px-2 py-1.5 font-semibold">${r.value !== '' && r.value !== null ? formatNumber(parseFloat(r.value)) + ' g/l' : '-'}</td>
                         </tr>`;
                     });
@@ -2519,7 +2584,13 @@ if (woEstTimeEl) {
         function aiNum(v) {
             if (v === null || v === undefined) return '';
             if (typeof v === 'number') return isFinite(v) ? String(v) : '';
-            const m = String(v).replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+            // 以 AI 判讀的數字為主:逗號後剛好 3 位數字視為千分位(1,500 → 1500);
+            // 其他夾在數字間的逗號視為小數點(1,5 → 1.5;0,125 → 0.125)。讀錯的由使用者手動修正
+            let str = String(v).replace(/\s/g, '');
+            str = str.replace(/(^|[^\d])0,(?=\d)/g, '$10.');
+            str = str.replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+            str = str.replace(/(\d),(\d)/g, '$1.$2');
+            const m = str.match(/-?\d+(\.\d+)?/);
             return m ? m[0] : '';
         }
         function aiText(v) {
@@ -2980,7 +3051,7 @@ if (woEstTimeEl) {
             window.scrollTo({ top, behavior: 'smooth' });
         }
 
-        // 布量/軋吸率還沒填好時,「染料/鹼劑配方」這個按鈕對應的區塊其實還是隱藏的,
+        // 布量/壓吸率還沒填好時,「染料/鹼劑配方」這個按鈕對應的區塊其實還是隱藏的,
         // 跳過去也只會看到提示卡片——直接把按鈕標成不可點,比跳過去才發現「什麼都沒有」更清楚。
         // 「工卡」「染色結果」兩個分頁改成不設閘門,一開始就看得到工卡/記錄區塊的完整版面
         // (客戶/顏色/布量等欄位沒填就顯示"-",配方數字沒填就是 0,不會因為前面沒填而整頁空白)。

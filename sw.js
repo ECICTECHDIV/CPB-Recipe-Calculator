@@ -1,6 +1,6 @@
-// 版本號:以後更新程式內容時,把下面的字串改成新的版號(例如 'cpb-cache-v77'),
+// 版本號:以後更新程式內容時,把下面的字串改成新的版號(例如 'cpb-cache-v80'),
 // 手機上的舊快取才會被換掉、抓到新版本。不改版本號的話,使用者可能會一直看到舊版畫面。
-const CACHE_NAME = 'cpb-cache-v77';
+const CACHE_NAME = 'cpb-cache-v80';
 // 同一個網域（ecictechdiv.github.io）底下的工具共用同一個快取空間，
 // 清舊快取時只能清「自己的」（名稱開頭相同的），不能動到工具箱存好的 PDF 或其他工具的離線檔。
 const CACHE_PREFIX = 'cpb-cache-v';
