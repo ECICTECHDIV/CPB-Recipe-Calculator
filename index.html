@@ -792,7 +792,63 @@
         .wash-spray-title { font-size: 0.8125rem; font-weight: 700; color: var(--blue); margin-bottom: 8px; }
         .wash-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .wash-chips .input-label { font-size: 0.75rem; margin-bottom: 3px; }
+        .wash-seg { display: inline-flex; vertical-align: middle; margin-left: 6px; border: 1.5px solid var(--blue); border-radius: 999px; overflow: hidden; }
+        .wash-seg button { border: none; background: var(--paper); color: var(--blue); font-size: 0.7rem; font-weight: 700; padding: 2px 9px; cursor: pointer; }
+        .wash-seg button.a { background: var(--blue); color: #fff; }
         .wash-actions { display: flex; justify-content: center; gap: 14px; margin-top: 8px; }
+
+        /* ===== 拍照 AI 匯入 ===== */
+        .ai-import-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--blue); background: var(--paper); color: var(--blue); font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: background 0.15s; }
+        .ai-import-btn:hover { background: var(--blue-soft); }
+        .ai-import-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
+        .ai-sheet { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; }
+        .ai-sheet.hidden { display: none !important; }
+        .ai-sheet-backdrop { position: absolute; inset: 0; background: rgba(28, 27, 25, 0.45); }
+        .ai-sheet-panel { position: relative; width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; background: var(--paper); border-radius: 18px 18px 0 0; padding: 10px 16px 20px; animation: aiSlideUp 0.22s ease-out; -webkit-overflow-scrolling: touch; }
+        @keyframes aiSlideUp { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+        @media (min-width: 640px) { .ai-sheet-panel { padding: 12px 24px 24px; margin-bottom: 4vh; border-radius: 18px; } }
+        .ai-sheet-grab { width: 40px; height: 4px; border-radius: 2px; background: var(--border-strong); margin: 0 auto 10px; }
+        .ai-sheet-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+        .ai-sheet-head h2 { margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--ink); }
+        .ai-sheet-head p { margin: 4px 0 0; font-size: 0.8rem; color: var(--ink-muted); line-height: 1.5; }
+        .ai-sheet-close { margin-left: auto; border: none; background: none; font-size: 1.6rem; line-height: 1; color: var(--ink-faint); cursor: pointer; padding: 0 4px; }
+        .ai-step { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px; margin-bottom: 10px; }
+        .ai-step-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.92rem; margin-bottom: 4px; }
+        .ai-step-no { width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #fff; display: inline-grid; place-items: center; font-size: 0.75rem; flex-shrink: 0; }
+        .ai-step-desc { font-size: 0.78rem; color: var(--ink-muted); line-height: 1.5; margin-bottom: 8px; }
+        .ai-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 16px; border-radius: var(--radius-sm); border: 1px solid var(--blue); background: var(--blue); color: #fff; font-size: 0.875rem; font-weight: 700; cursor: pointer; }
+        .ai-btn.ghost { background: var(--paper); color: var(--blue); }
+        .ai-btn.neutral { background: var(--paper); color: var(--ink-muted); border-color: var(--border-strong); }
+        .ai-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .ai-paste { width: 100%; min-height: 88px; font-family: var(--font-num); font-size: 0.8rem; }
+        .ai-error { color: var(--red); font-size: 0.78rem; font-weight: 600; margin-top: 6px; }
+        .ai-group { margin-bottom: 10px; }
+        .ai-group-title { font-size: 0.78rem; font-weight: 700; color: var(--ink-muted); margin-bottom: 4px; }
+        .ai-row { display: grid; grid-template-columns: 38% 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+        .ai-row:last-child { border-bottom: none; }
+        .ai-row-label { color: var(--ink-muted); min-width: 0; overflow-wrap: anywhere; }
+        .ai-row-value { font-weight: 600; min-width: 0; overflow-wrap: anywhere; padding: 2px 6px; border-radius: 6px; }
+        .ai-row.warn .ai-row-value { background: #FFF6E0; }
+        .ai-row.none .ai-row-value { color: var(--ink-faint); font-weight: 400; }
+        .ai-status { font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+        .ai-row.ok .ai-status { color: #2E9E6A; }
+        .ai-row.warn .ai-status { color: var(--orange); }
+        .ai-row.none .ai-status { color: var(--ink-faint); font-weight: 500; }
+        .ai-sub { font-size: 0.75rem; font-weight: 700; color: var(--ink-muted); margin: 10px 0 2px; }
+        .ai-sec { margin-top: 14px; border-top: 2px solid var(--blue); padding-top: 6px; }
+        .ai-sec-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 0.95rem; color: var(--blue); }
+        .ai-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 600; color: var(--ink-muted); cursor: pointer; }
+        .ai-switch input { display: none; }
+        .ai-switch i { width: 34px; height: 20px; border-radius: 10px; background: #C9C6BF; position: relative; transition: background .15s; }
+        .ai-switch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+        .ai-switch input:checked + i { background: var(--blue); }
+        .ai-switch input:checked + i::after { left: 16px; }
+        .ai-sec.off .ai-sec-body { opacity: 0.4; }
+        .ai-footer { display: flex; gap: 10px; margin-top: 12px; }
+        .ai-footer .ai-btn { flex: 1; }
+        .ai-footer .ai-btn.primary-wide { flex: 2; }
+        .ai-note { font-size: 0.72rem; color: var(--ink-faint); text-align: center; margin-top: 8px; line-height: 1.5; }
+        @media print { .ai-sheet { display: none !important; } }
     </style>
 </head>
 <body class="min-h-screen pb-4 sm:pb-8">
@@ -880,7 +936,11 @@
     <main class="shell">
         <div class="sm:pb-8">
             <div id="formTabPanel">
-            <div class="flex justify-end mt-2 sm:mt-3 mb-1">
+            <div class="flex items-center justify-between mt-2 sm:mt-3 mb-2">
+                <button type="button" id="aiImportBtn" onclick="openAiImport()" class="ai-import-btn">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 5h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 8H19a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2v-8z"/><path d="M15 14a3 3 0 11-6 0 3 3 0 016 0z"/><path d="M19 1.5v3M17.5 3h3"/></svg>
+                    <span data-i18n="aiImportBtn">拍照 AI 匯入</span>
+                </button>
                 <button type="button" onclick="clearCurrentDraft()" class="text-xs text-gray-400 hover:text-red-500 hover:underline" data-i18n="clearDraft">清除目前內容</button>
             </div>
 
@@ -1753,11 +1813,53 @@
             </div>
 
             <div class="mt-5 sm:mt-6 pt-4 border-t border-gray-200 print:hidden flex items-center justify-between">
-                <span class="text-xs text-gray-300">v1.26.1</span>
+                <span class="text-xs text-gray-300">v1.28.0</span>
                 <a href="https://everlight-ccbu.com/" target="_blank" rel="noopener" class="text-xs text-gray-400 hover:text-blue-500 transition-colors">everlight-ccbu.com</a>
             </div>
         </div>
     </main>
+
+    <div id="aiImportSheet" class="ai-sheet hidden print:hidden" role="dialog" aria-modal="true" aria-labelledby="aiImportTitle">
+        <div class="ai-sheet-backdrop" onclick="closeAiImport()"></div>
+        <div class="ai-sheet-panel">
+            <div class="ai-sheet-grab"></div>
+            <div class="ai-sheet-head">
+                <div>
+                    <h2 id="aiImportTitle" data-i18n="aiImportTitle">拍照 AI 匯入</h2>
+                    <p data-i18n="aiImportSubtitle">配方單、手寫筆記、機台螢幕都可以。AI 讀不清楚的地方會標「?」，帶入前請先確認。</p>
+                </div>
+                <button type="button" class="ai-sheet-close" onclick="closeAiImport()" aria-label="Close">×</button>
+            </div>
+
+            <div class="ai-step">
+                <div class="ai-step-title"><span class="ai-step-no">1</span><span data-i18n="aiStep1Title">複製指令，到 AI 拍照</span></div>
+                <p class="ai-step-desc" data-i18n="aiStep1Desc">打開你常用的 AI（Gemini、ChatGPT、Claude、Copilot 都可以）→ 附上照片 → 貼上指令送出</p>
+                <button type="button" id="aiCopyBtn" class="ai-btn" onclick="copyAiPrompt()"><span data-i18n="aiCopyPrompt">複製 AI 指令</span></button>
+            </div>
+
+            <div class="ai-step">
+                <div class="ai-step-title"><span class="ai-step-no">2</span><span data-i18n="aiStep2Title">貼上 AI 回覆的代碼</span></div>
+                <p class="ai-step-desc" data-i18n="aiStep2Desc">把 AI 回覆的整段代碼複製，貼在下面（前後多了文字也沒關係）</p>
+                <textarea id="aiPasteBox" class="input-field ai-paste" placeholder="CPB1{...}" oninput="scheduleAiParse()"></textarea>
+                <div class="flex items-center justify-between mt-2">
+                    <p id="aiParseError" class="ai-error hidden"></p>
+                    <button type="button" class="ai-btn ghost ml-auto" onclick="parseAiImport()"><span data-i18n="aiParseBtn">解析</span></button>
+                </div>
+            </div>
+
+            <div class="ai-step">
+                <div class="ai-step-title"><span class="ai-step-no">3</span><span data-i18n="aiStep3Title">確認讀到的內容</span></div>
+                <div id="aiPreview"></div>
+            </div>
+
+            <div class="ai-footer">
+                <button type="button" class="ai-btn neutral" onclick="closeAiImport()"><span data-i18n="cancelButton">取消</span></button>
+                <button type="button" id="aiApplyBtn" class="ai-btn primary-wide" onclick="applyAiImport()" disabled><span data-i18n="aiApply">帶入工卡</span></button>
+            </div>
+            <p class="ai-note" data-i18n="aiReplaceNote">帶入後會取代畫面上目前的內容；已存檔的配方不受影響</p>
+            <p class="ai-note" data-i18n="aiPrivacy">照片可能含客戶資料，請使用公司允許的 AI 服務</p>
+        </div>
+    </div>
 
     <div id="saveImageModal" class="hidden fixed inset-0 z-50 bg-black bg-opacity-80 flex flex-col items-center justify-center p-4">
         <p class="text-white text-center font-semibold mb-3 px-4" data-i18n="saveImageInstruction">長按下方圖片,選擇「儲存圖片」即可儲存到手機相簿</p>

@@ -20,7 +20,7 @@
         };
         // 水洗每段資料(只記錄、不計算)。段名稱/單元名稱存「代碼」(切換語言時依目前語言顯示),
         // 使用者自行輸入的名稱存在 nameCustom,原樣顯示、不翻譯。舊存檔只有 flow/temp 或 temp/time,新欄位全部選填。
-        function newContinuousStage() { return { name: '', nameCustom: '', unit: '', flow: '', temp: '', sprays: [''], dwell: '' }; }
+        function newContinuousStage() { return { name: '', nameCustom: '', unit: '', flow: '', flowUnit: '', temp: '', sprays: [''], dwell: '' }; }
         function newJetStage() { return { name: '', nameCustom: '', temp: '', time: '' }; }
         function normalizeContinuousStage(r) {
             const s = Object.assign(newContinuousStage(), r || {});
@@ -116,6 +116,7 @@
             if (washingMethodVal === 'continuous') renderWashingStages('continuous');
             else if (washingMethodVal === 'jet') renderWashingStages('jet');
             renderWorkOrderWashing();
+            if (aiImportParsed) renderAiPreview();
         }
         
         const DYE_ALKALI_RATIO = 4;
@@ -1281,7 +1282,8 @@
                         ${cell(t.processTime, numInput(row.time, `updateWashingStageCell('jet', ${i}, 'time', this.value)`))}</div>`;
                 } else {
                     const unitCell = cell(t.washUnitName, washSelectHtml(type, i, 'unit', row.unit, WASH_UNIT_CODES, 'washUnit_', false));
-                    const flowCell = cell(t.washWaterFlow, numInput(row.flow, `updateWashingStageCell('continuous', ${i}, 'flow', this.value)`));
+                    const flowSeg = `<span class="wash-seg"><button type="button" class="${row.flowUnit !== 'Lkg' ? 'a' : ''}" onclick="setWashingStageSelect('continuous', ${i}, 'flowUnit', '')">${t.washUnitLmin}</button><button type="button" class="${row.flowUnit === 'Lkg' ? 'a' : ''}" onclick="setWashingStageSelect('continuous', ${i}, 'flowUnit', 'Lkg')">${t.washUnitLkg}</button></span>`;
+                    const flowCell = `<div><label class="input-label">${t.washWater} ${flowSeg}</label>${numInput(row.flow, `updateWashingStageCell('continuous', ${i}, 'flow', this.value)`)}</div>`;
                     const lastCell = isSpray
                         ? cell(t.washDwell, numInput(row.dwell, `updateWashingStageCell('continuous', ${i}, 'dwell', this.value)`))
                         : cell(t.temperature, numInput(row.temp, `updateWashingStageCell('continuous', ${i}, 'temp', this.value)`));
@@ -2390,7 +2392,7 @@ if (woEstTimeEl) {
                 const speed = document.getElementById('washingRunningSpeed')?.value;
                 let html = `<p class="text-sm text-gray-600 mb-2">${t.runningSpeedWashing}: <span class="font-semibold">${speed || '-'}</span></p>`;
                 html += `<table class="w-full text-sm"><thead><tr class="bg-gray-100">
-                    ${th('#', 'width:8%;')}${th(t.washStageUnitHeader)}${th(t.washWaterFlow)}${th(t.temperature)}${th(t.washDwell)}
+                    ${th('#', 'width:8%;')}${th(t.washStageUnitHeader)}${th(t.washWater)}${th(t.temperature)}${th(t.washDwell)}
                 </tr></thead><tbody>`;
                 washingStagesContinuous.forEach((row, i) => {
                     const isSpray = row.unit === 'sprayBox';
@@ -2406,7 +2408,7 @@ if (woEstTimeEl) {
                     html += `<tr>
                         ${td(i + 1, 'text-center font-semibold')}
                         ${nameUnitCell(row, true)}
-                        ${td(escapeHtml(row.flow) || '-')}
+                        ${td(row.flow !== '' && row.flow !== null && row.flow !== undefined ? `${escapeHtml(row.flow)} <span class="text-xs text-gray-500">${row.flowUnit === 'Lkg' ? 'L/kg' : 'L/min'}</span>` : '-')}
                         ${td(tempCell)}
                         ${td(isSpray ? (escapeHtml(row.dwell) || '-') : '-')}
                     </tr>`;
@@ -2432,8 +2434,473 @@ if (woEstTimeEl) {
             }
         }
 
+
+        // ========== 拍照 AI 匯入(2026-12-30) ==========
+        // 不在工具裡呼叫 AI API:工具提供固定指令 → 使用者用自己的 AI 附照片貼指令 → 把 AI 回的代碼(CPB1{...})貼回來
+        // → 解析、預覽 → 確認後帶入。帶入時以目前畫面資料為底,只覆蓋代碼裡「有值」的欄位。
+        let aiImportParsed = null;
+        let aiParseTimer = null;
+        const AI_NUMERIC_FIELDS = ['batchTime', 'fabricQuantity', 'fabricWeight', 'fabricLength', 'pickUp', 'runningSpeed', 'dyeSolution', 'alkaliSolution'];
+        const AI_TEXT_FIELDS = ['customerName', 'colorOrder', 'fabricType'];
+        const AI_METHODS = ['silicate-free', 'sodium-silicate', 'modified-silicate', 'tropical-region'];
+        const AI_NAOH_TARGET = { 'silicate-free': 'alkaliTypeA', 'sodium-silicate': 'naohConcB', 'modified-silicate': 'naohConcC', 'tropical-region': 'naohConcD' };
+
+        function openAiImport() {
+            const sheet = document.getElementById('aiImportSheet');
+            if (!sheet) return;
+            sheet.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+            if (document.getElementById('aiPasteBox').value.trim()) parseAiImport();
+        }
+        function closeAiImport() {
+            const sheet = document.getElementById('aiImportSheet');
+            if (!sheet) return;
+            sheet.classList.add('hidden');
+            document.body.style.overflow = '';
+        }
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeAiImport();
+        });
+
+        async function copyAiPrompt() {
+            const text = translations[currentLang].aiPrompt;
+            const btn = document.getElementById('aiCopyBtn');
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(text);
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                }
+                const span = btn.querySelector('span');
+                span.removeAttribute('data-i18n');
+                span.textContent = translations[currentLang].aiCopied;
+                setTimeout(() => {
+                    span.setAttribute('data-i18n', 'aiCopyPrompt');
+                    span.textContent = translations[currentLang].aiCopyPrompt;
+                }, 1800);
+            } catch (err) {
+                console.error('Copy prompt failed:', err);
+                alert(currentLang === 'zh' ? '複製失敗，請長按指令文字手動複製' : 'Copy failed — please copy the prompt manually');
+            }
+        }
+
+        function scheduleAiParse() {
+            clearTimeout(aiParseTimer);
+            aiParseTimer = setTimeout(parseAiImport, 300);
+        }
+
+        // 寬鬆解析:各家 AI 回覆習慣不同,可能加說明文字、用 ``` 框起來、用全形引號
+        function extractAiJson(raw) {
+            let text = String(raw || '')
+                .replace(/```[a-zA-Z]*/g, '')
+                .replace(/[\u201C\u201D\u201E\u201F\u300C\u300D\uFF02]/g, '"')
+                .replace(/[\u2018\u2019]/g, "'");
+            const tryParse = (start) => {
+                if (start < 0) return null;
+                const end = text.lastIndexOf('}');
+                if (end <= start) return null;
+                try { return JSON.parse(text.slice(start, end + 1)); } catch (e) { return null; }
+            };
+            const tag = text.indexOf('CPB1');
+            if (tag >= 0) {
+                const obj = tryParse(text.indexOf('{', tag));
+                if (obj) return obj;
+            }
+            return tryParse(text.indexOf('{'));
+        }
+
+        function aiNum(v) {
+            if (v === null || v === undefined) return '';
+            if (typeof v === 'number') return isFinite(v) ? String(v) : '';
+            const m = String(v).replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+            return m ? m[0] : '';
+        }
+        function aiText(v) {
+            if (v === null || v === undefined || typeof v === 'object') return '';
+            return String(v).trim();
+        }
+        function aiRows(arr) {
+            if (!Array.isArray(arr)) return [];
+            const rows = [];
+            arr.forEach((item, idx) => {
+                if (!item || typeof item !== 'object') return;
+                const name = aiText(item.name);
+                const value = aiNum(item.value);
+                if (name || value) rows.push({ idx, name, value });
+            });
+            return rows;
+        }
+
+        const AI_WASH_NAMES = ['coldRinse', 'neutralize', 'hotWash', 'soap'];
+        const AI_WASH_UNITS = ['doubleDrum', 'singleDrum', 'sprayBox'];
+        const AI_PRE_METHODS = ['continuous', 'cold-bleach', 'jet'];
+        const AI_WASH_METHODS = ['continuous', 'jet'];
+        // 鹼劑「實際配方」欄位 id(依鹼劑方式)
+        const AI_ACTUAL_KEYS = {
+            'silicate-free': { soda: 'sodaAshActualA', naoh: 'naohActualA' },
+            'sodium-silicate': { silicate: 'silicateActualB', naoh: 'naohActualB' },
+            'modified-silicate': { silicate: 'silicateActualC', naoh: 'naohActualC' },
+            'tropical-region': { soda: 'sodaAshActualD', naoh: 'naohActualD' }
+        };
+        let aiUse = { recipe: true, pre: true, wash: true };
+
+        function aiParseStageList(arr, isJet) {
+            if (!Array.isArray(arr)) return [];
+            const out = [];
+            arr.forEach((s, idx) => {
+                if (!s || typeof s !== 'object') return;
+                const rawName = aiText(s.name);
+                const st = { idx, name: '', nameCustom: '', inferredUnit: false };
+                if (AI_WASH_NAMES.includes(rawName)) st.name = rawName;
+                else if (rawName) { st.name = 'custom'; st.nameCustom = rawName; }
+                st.temp = aiNum(s.temp);
+                if (isJet) {
+                    st.time = aiNum(s.time);
+                } else {
+                    const unit = aiText(s.unit);
+                    st.unit = AI_WASH_UNITS.includes(unit) ? unit : '';
+                    st.flow = aiNum(s.water);
+                    const wu = aiText(s.waterUnit).toLowerCase();
+                    st.flowUnit = /kg/.test(wu) ? 'Lkg' : '';
+                    st.unitMissing = st.flow !== '' && !/(kg|min)/.test(wu);
+                    st.sprays = Array.isArray(s.sprays) ? s.sprays.map(aiNum).filter(v => v !== '') : [];
+                    st.dwell = aiNum(s.dwell);
+                    if (!st.unit && (st.sprays.length > 1 || st.dwell !== '')) { st.unit = 'sprayBox'; st.inferredUnit = true; }
+                    if (st.unit !== 'sprayBox') st.sprays = [];
+                    if (st.unit === 'sprayBox') st.temp = '';
+                }
+                const has = isJet ? (st.name || st.temp !== '' || st.time !== '')
+                    : (st.name || st.unit || st.flow !== '' || st.temp !== '' || st.sprays.length || st.dwell !== '');
+                if (has) out.push(st);
+            });
+            return out;
+        }
+
+        function parseAiImport() {
+            clearTimeout(aiParseTimer);
+            const raw = document.getElementById('aiPasteBox').value;
+            const errEl = document.getElementById('aiParseError');
+            const t = translations[currentLang];
+            aiImportParsed = null;
+            errEl.classList.add('hidden');
+
+            if (!raw.trim()) { renderAiPreview(); return; }
+            const obj = extractAiJson(raw);
+            if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+                errEl.textContent = t.aiParseError;
+                errEl.classList.remove('hidden');
+                renderAiPreview();
+                return;
+            }
+
+            const fields = {};
+            AI_TEXT_FIELDS.forEach(k => { const v = aiText(obj[k]); if (v) fields[k] = v; });
+            AI_NUMERIC_FIELDS.forEach(k => { const v = aiNum(obj[k]); if (v !== '') fields[k] = v; });
+            const method = AI_METHODS.includes(aiText(obj.alkaliMethod)) ? aiText(obj.alkaliMethod) : '';
+            const naohRaw = aiText(obj.naohConc).toLowerCase();
+            const naoh = ['38', '50', 'flakes'].includes(naohRaw) ? naohRaw : (naohRaw === 'flake' ? 'flakes' : '');
+            const uncertain = new Set(Array.isArray(obj.uncertain) ? obj.uncertain.map(s => String(s).trim()) : []);
+
+            // 鹼劑實際用量
+            let alkali = null;
+            if (obj.alkali && typeof obj.alkali === 'object') {
+                const unitRaw = aiText(obj.alkali.naohUnit).toLowerCase();
+                const a = { sodaAsh: aiNum(obj.alkali.sodaAsh), naoh: aiNum(obj.alkali.naoh), silicate: aiNum(obj.alkali.silicate),
+                    naohUnit: /ml/.test(unitRaw) ? 'ml' : (/g/.test(unitRaw) ? 'g' : '') };
+                if (a.sodaAsh !== '' || a.naoh !== '' || a.silicate !== '') alkali = a;
+            }
+
+            // 前處理
+            let pre = null;
+            if (obj.pretreatment && typeof obj.pretreatment === 'object') {
+                const po = obj.pretreatment;
+                const stage = s => {
+                    if (!s || typeof s !== 'object') return null;
+                    const items = aiRows(s.items);
+                    const temp = aiNum(s.temp), time = aiNum(s.time);
+                    return (items.length || temp !== '' || time !== '') ? { items, temp, time } : null;
+                };
+                const st = { demin: stage(po.demin), bleach: stage(po.bleach), single: stage(po.single) };
+                let m = AI_PRE_METHODS.includes(aiText(po.method)) ? aiText(po.method) : '';
+                if (st.demin || st.bleach || st.single || m) {
+                    pre = Object.assign({ method: m, inferredMethod: false }, st);
+                    if (!pre.method) {
+                        pre.method = (st.demin || st.bleach) ? 'continuous' : (st.single ? 'cold-bleach' : '');
+                        pre.inferredMethod = !!pre.method;
+                    }
+                }
+            }
+
+            // 水洗
+            let wash = null;
+            if (obj.washing && typeof obj.washing === 'object') {
+                const wo = obj.washing;
+                let m = AI_WASH_METHODS.includes(aiText(wo.method)) ? aiText(wo.method) : '';
+                const rawStages = Array.isArray(wo.stages) ? wo.stages : [];
+                if (!m) m = (aiNum(wo.bathRatio) !== '' || rawStages.some(s => s && s.time !== undefined && s.unit === undefined && s.water === undefined)) ? 'jet' : 'continuous';
+                const stages = aiParseStageList(wo.stages, m === 'jet');
+                const speed = aiNum(wo.speed), bathRatio = aiNum(wo.bathRatio);
+                if (stages.length || speed !== '' || bathRatio !== '') wash = { method: m, speed, bathRatio, stages };
+            }
+
+            const parsed = { fields, dye: aiRows(obj.dyeRecipes), aux: aiRows(obj.auxRecipes), method, naoh, alkali, pre, wash, uncertain };
+            const hasRecipe = Object.keys(fields).length || parsed.dye.length || parsed.aux.length || method || naoh || alkali;
+            if (!hasRecipe && !pre && !wash) {
+                errEl.textContent = t.aiNoData;
+                errEl.classList.remove('hidden');
+                renderAiPreview();
+                return;
+            }
+            parsed.hasRecipe = !!hasRecipe;
+            aiUse = { recipe: true, pre: true, wash: true };
+            aiImportParsed = parsed;
+            renderAiPreview();
+        }
+
+        function toggleAiUse(key, checked) {
+            aiUse[key] = !!checked;
+            renderAiPreview();
+        }
+
+        // 液鹼用量換算:工卡常寫 g/l(重量),工具液鹼欄是 ml/l(液鹼 38/50°Bé),用比重換算
+        function aiNaohValue(p, finalMethod) {
+            const a = p.alkali;
+            if (!a || a.naoh === '') return null;
+            const concId = AI_NAOH_TARGET[finalMethod];
+            const conc = p.naoh || (document.getElementById(concId) ? document.getElementById(concId).value : '');
+            const v = parseFloat(a.naoh);
+            if (!isFinite(v)) return null;
+            if (conc === 'flakes') return { value: String(a.naoh), unit: 'g/l', converted: false, assumed: false };
+            if ((conc === '38' || conc === '50') && a.naohUnit === 'g') {
+                const dens = conc === '38' ? 1.357 : 1.530;
+                return { value: (v / dens).toFixed(1), unit: 'ml/l', converted: true, from: a.naoh + ' g/l', assumed: false };
+            }
+            return { value: String(a.naoh), unit: 'ml/l', converted: false, assumed: a.naohUnit === '' };
+        }
+
+        function renderAiPreview() {
+            const box = document.getElementById('aiPreview');
+            const applyBtn = document.getElementById('aiApplyBtn');
+            if (!box) return;
+            const t = translations[currentLang];
+            if (!aiImportParsed) {
+                box.innerHTML = `<p class="ai-step-desc" style="margin:0;">${t.aiStep3Empty}</p>`;
+                if (applyBtn) applyBtn.disabled = true;
+                return;
+            }
+            const p = aiImportParsed;
+            const row = (label, value, state, statusText) => {
+                const status = statusText || (state === 'ok' ? '✓' : (state === 'warn' ? t.aiStatusCheck : t.aiStatusNone));
+                const showVal = state !== 'none' || statusText;
+                return `<div class="ai-row ${state}"><div class="ai-row-label">${escapeHtml(label)}</div><div class="ai-row-value">${showVal ? escapeHtml(value) : ''}</div><div class="ai-status">${escapeHtml(status)}</div></div>`;
+            };
+            const fieldRow = (key, label, display) => {
+                const has = p.fields[key] !== undefined;
+                return row(label, has ? (display ? display(p.fields[key]) : p.fields[key]) : '', has ? (p.uncertain.has(key) ? 'warn' : 'ok') : 'none');
+            };
+            const group = (title, inner) => `<div class="ai-group"><div class="ai-group-title">${title}</div>${inner}</div>`;
+            const sub = title => `<div class="ai-sub">${escapeHtml(title)}</div>`;
+            const listRows = (rows, listKey, labelKey) => {
+                if (!rows.length) return row('-', '', 'none');
+                return rows.map((r, n) => {
+                    const uncertainRow = p.uncertain.has(`${listKey}.${r.idx}.name`) || p.uncertain.has(`${listKey}.${r.idx}.value`) || p.uncertain.has(`${listKey}.${r.idx}`);
+                    const label = r.name || t[labelKey].replace('{n}', n + 1);
+                    return row(label, r.value !== '' ? r.value : '-', uncertainRow ? 'warn' : 'ok');
+                }).join('');
+            };
+            const section = (key, title, inner) => `<div class="ai-sec ${aiUse[key] ? '' : 'off'}">
+                <div class="ai-sec-head"><span>${title}</span><label class="ai-switch"><span>${t.aiUseSwitch}</span><input type="checkbox" ${aiUse[key] ? 'checked' : ''} onchange="toggleAiUse('${key}', this.checked)"><i></i></label></div>
+                <div class="ai-sec-body">${inner}</div></div>`;
+
+            const methodNames = { 'silicate-free': t.methodA, 'sodium-silicate': t.methodB, 'modified-silicate': t.methodC, 'tropical-region': t.methodD };
+            const naohName = { '38': '38°Bé', '50': '50°Bé', 'flakes': t.naohFlakes };
+            let html = '';
+
+            if (p.hasRecipe) {
+                let r = group(t.aiGroupOrder,
+                    fieldRow('customerName', t.customer) + fieldRow('colorOrder', t.colorOrder) + fieldRow('fabricType', t.fabricType) +
+                    fieldRow('batchTime', t.batchTime) + fieldRow('fabricQuantity', t.totalFabric) + fieldRow('fabricWeight', t.fabricWeight) +
+                    fieldRow('fabricLength', t.fabricLength) + fieldRow('pickUp', t.pickup) + fieldRow('runningSpeed', t.runningSpeed) +
+                    fieldRow('dyeSolution', t.dyeSolutionPrepare) + fieldRow('alkaliSolution', t.alkaliSolutionPrepare));
+                r += group(t.aiGroupDye, listRows(p.dye, 'dyeRecipes', 'aiDyeRowLabel'));
+                r += group(t.aiGroupAux, listRows(p.aux, 'auxRecipes', 'aiAuxRowLabel'));
+                const finalMethod = p.method || document.getElementById('alkaliMethod').value;
+                const keys = AI_ACTUAL_KEYS[finalMethod] || {};
+                let alkaliRows = row(t.alkaliMethod, p.method ? methodNames[p.method] : '', p.method ? (p.uncertain.has('alkaliMethod') ? 'warn' : 'ok') : 'none') +
+                    row(t.naohConc, p.naoh ? naohName[p.naoh] : '', p.naoh ? (p.uncertain.has('naohConc') ? 'warn' : 'ok') : 'none');
+                if (p.alkali) {
+                    const a = p.alkali;
+                    if (a.sodaAsh !== '') alkaliRows += keys.soda ? row(t.aiSodaAsh, a.sodaAsh + ' g/l', p.uncertain.has('alkali.sodaAsh') ? 'warn' : 'ok') : row(t.aiSodaAsh, a.sodaAsh + ' g/l', 'none', t.aiNotUsed);
+                    if (a.silicate !== '') alkaliRows += keys.silicate ? row(t.aiSilicateActual, a.silicate + ' g/l', p.uncertain.has('alkali.silicate') ? 'warn' : 'ok') : row(t.aiSilicateActual, a.silicate + ' g/l', 'none', t.aiNotUsed);
+                    const nv = aiNaohValue(p, finalMethod);
+                    if (nv) alkaliRows += row(t.aiNaohActual, nv.converted ? `${nv.from} → ${nv.value} ${nv.unit}` : `${nv.value} ${nv.unit}`, (nv.converted || nv.assumed || p.uncertain.has('alkali.naoh')) ? 'warn' : 'ok');
+                }
+                r += group(t.aiGroupAlkali, alkaliRows);
+                html += section('recipe', t.aiSecRecipe, r);
+            }
+
+            if (p.pre) {
+                const pm = { 'continuous': t.pretreatmentContinuous, 'cold-bleach': t.pretreatmentColdBleach, 'jet': t.pretreatmentJet };
+                let r = row(t.pretreatmentMethod, pm[p.pre.method] || '', p.pre.method ? ((p.pre.inferredMethod || p.uncertain.has('pretreatment.method')) ? 'warn' : 'ok') : 'none');
+                const stageHtml = (key, title) => {
+                    const s = p.pre[key];
+                    if (!s) return '';
+                    let h = sub(title);
+                    h += s.items.map((it, n) => row(it.name || `#${n + 1}`, it.value !== '' ? it.value : '-', (p.uncertain.has(`pretreatment.${key}.items.${it.idx}`) || p.uncertain.has(`pretreatment.${key}.items.${it.idx}.value`)) ? 'warn' : 'ok')).join('');
+                    h += row(t.temperature, s.temp, s.temp !== '' ? (p.uncertain.has(`pretreatment.${key}.temp`) ? 'warn' : 'ok') : 'none');
+                    h += row(t.processTime, s.time, s.time !== '' ? (p.uncertain.has(`pretreatment.${key}.time`) ? 'warn' : 'ok') : 'none');
+                    return h;
+                };
+                r += stageHtml('demin', t.aiPreDemin) + stageHtml('bleach', t.aiPreBleach) + stageHtml('single', t.aiPreSingle);
+                html += section('pre', t.aiSecPre, r);
+            }
+
+            if (p.wash) {
+                const w = p.wash;
+                const wm = { 'continuous': t.washingContinuous, 'jet': t.washingJet };
+                let r = row(t.washingMethod, wm[w.method] || '', w.method ? (p.uncertain.has('washing.method') ? 'warn' : 'ok') : 'none');
+                if (w.method === 'jet') r += row(t.washBathRatioLabel, w.bathRatio !== '' ? '1 : ' + w.bathRatio : '', w.bathRatio !== '' ? 'ok' : 'none');
+                else r += row(t.runningSpeedWashing, w.speed, w.speed !== '' ? (p.uncertain.has('washing.speed') ? 'warn' : 'ok') : 'none');
+                if (!w.stages.length) r += row(t.aiNoStages, '', 'none');
+                w.stages.forEach((s, n) => {
+                    const unc = f => p.uncertain.has(`washing.stages.${s.idx}.${f}`) || p.uncertain.has(`washing.stages.${s.idx}`);
+                    const nm = s.name === 'custom' ? s.nameCustom : (s.name ? t['washStage_' + s.name] : '');
+                    r += sub(`${t.washStageN.replace('{n}', n + 1)}${nm ? '　' + nm : ''}`);
+                    if (w.method === 'jet') {
+                        r += row(t.temperature, s.temp, s.temp !== '' ? (unc('temp') ? 'warn' : 'ok') : 'none');
+                        r += row(t.processTime, s.time, s.time !== '' ? (unc('time') ? 'warn' : 'ok') : 'none');
+                    } else {
+                        r += row(t.washUnitName, s.unit ? t['washUnit_' + s.unit] : '', s.unit ? ((s.inferredUnit || unc('unit')) ? 'warn' : 'ok') : 'none');
+                        r += row(t.washWater, s.flow !== '' ? `${s.flow} ${s.flowUnit === 'Lkg' ? 'L/kg' : 'L/min'}` : '', s.flow !== '' ? ((s.unitMissing || unc('water') || unc('waterUnit')) ? 'warn' : 'ok') : 'none');
+                        if (s.unit === 'sprayBox') {
+                            r += row(t.washSprayTemps, s.sprays.join('/'), s.sprays.length ? (unc('sprays') ? 'warn' : 'ok') : 'none');
+                            r += row(t.washDwell, s.dwell, s.dwell !== '' ? (unc('dwell') ? 'warn' : 'ok') : 'none');
+                        } else {
+                            r += row(t.temperature, s.temp, s.temp !== '' ? (unc('temp') ? 'warn' : 'ok') : 'none');
+                        }
+                    }
+                });
+                html += section('wash', t.aiSecWash, r);
+            }
+
+            box.innerHTML = html;
+            const any = (p.hasRecipe && aiUse.recipe) || (p.pre && aiUse.pre) || (p.wash && aiUse.wash);
+            if (applyBtn) applyBtn.disabled = !any;
+        }
+
+        // 帶入:以目前畫面資料為底,只覆蓋代碼裡有值、且開關打開的組別;沒讀到或沒打開的組別不動
+        function applyAiImport() {
+            if (!aiImportParsed) return;
+            const p = aiImportParsed;
+            const data = collectRecipeData();
+            let fabricOrder = null;
+            let alkaliPatch = null;
+
+            if (p.hasRecipe && aiUse.recipe) {
+                Object.keys(p.fields).forEach(k => { data[k] = p.fields[k]; });
+                if (p.dye.length) data.dyeRecipes = p.dye.map(r => ({ name: r.name, value: r.value }));
+                if (p.aux.length) data.auxRecipes = p.aux.map(r => ({ name: r.name, value: r.value }));
+                if (p.method) data.alkaliMethod = p.method;
+                if (p.naoh) data[AI_NAOH_TARGET[data.alkaliMethod]] = p.naoh;
+                // 染料、鹼劑方式或液鹼濃度變了,舊的「實際配方」就不適用,清掉讓它重新用建議值
+                if (p.dye.length || p.method || p.naoh || p.alkali) data.alkaliActuals = {};
+
+                // 工卡上的鹼劑實際用量 → 「實際配方」欄(建議配方欄照樣顯示工具算的值)
+                if (p.alkali) {
+                    const keys = AI_ACTUAL_KEYS[data.alkaliMethod] || {};
+                    alkaliPatch = {};
+                    if (keys.soda && p.alkali.sodaAsh !== '') alkaliPatch[keys.soda] = p.alkali.sodaAsh;
+                    if (keys.silicate && p.alkali.silicate !== '') alkaliPatch[keys.silicate] = p.alkali.silicate;
+                    const nv = aiNaohValue(p, data.alkaliMethod);
+                    if (keys.naoh && nv) alkaliPatch[keys.naoh] = nv.value;
+                }
+
+                // 布量/布重/布長三個填兩個、第三個自動算:代碼給了 2 個以上就清掉沒給的;只給 1 個就保留畫面上原本的另一個
+                const fabricKeys = ['fabricQuantity', 'fabricWeight', 'fabricLength'];
+                const givenFabric = fabricKeys.filter(k => p.fields[k] !== undefined);
+                if (givenFabric.length >= 2) {
+                    fabricKeys.forEach(k => { if (p.fields[k] === undefined) data[k] = ''; });
+                    fabricOrder = givenFabric.slice(0, 2);
+                } else if (givenFabric.length === 1) {
+                    const keptOther = fabricKeys.filter(k => k !== givenFabric[0] && parseFloat(data[k]) > 0);
+                    fabricOrder = keptOther.slice(0, 1).concat(givenFabric);
+                }
+            }
+
+            if (p.pre && aiUse.pre) {
+                const pre = p.pre;
+                if (pre.method) data.pretreatmentMethod = pre.method;
+                const rec = JSON.parse(JSON.stringify(data.pretreatmentRecipes || {}));
+                const padRows = items => {
+                    const rows = items.map(it => ({ name: it.name, value: it.value }));
+                    while (rows.length < 5) rows.push({ name: '', value: '' });
+                    return rows;
+                };
+                const map = { demin: ['pretreatmentDeminTemp', 'pretreatmentDeminTime'], bleach: ['pretreatmentBleachTemp', 'pretreatmentBleachTime'], single: ['pretreatmentSingleTemp', 'pretreatmentSingleTime'] };
+                ['demin', 'bleach', 'single'].forEach(key => {
+                    const s = pre[key];
+                    if (!s) return;
+                    if (s.items.length) rec[key] = padRows(s.items);
+                    if (s.temp !== '') data[map[key][0]] = s.temp;
+                    if (s.time !== '') data[map[key][1]] = s.time;
+                });
+                data.pretreatmentRecipes = rec;
+            }
+
+            if (p.wash && aiUse.wash) {
+                const w = p.wash;
+                if (w.method) data.washingMethod = w.method;
+                if (w.method === 'jet') {
+                    if (w.bathRatio !== '') data.washingBathRatio = w.bathRatio;
+                    if (w.stages.length) data.washingStagesJet = w.stages.map(s => Object.assign(newJetStage(), { name: s.name, nameCustom: s.nameCustom, temp: s.temp, time: s.time }));
+                } else {
+                    if (w.speed !== '') data.washingRunningSpeed = w.speed;
+                    if (w.stages.length) data.washingStagesContinuous = w.stages.map(s => Object.assign(newContinuousStage(), {
+                        name: s.name, nameCustom: s.nameCustom, unit: s.unit, flow: s.flow, flowUnit: s.flowUnit,
+                        temp: s.temp, sprays: s.sprays.length ? s.sprays.slice() : [''], dwell: s.dwell }));
+                }
+            }
+
+            applyRecipeData(data);
+            if (fabricOrder) {
+                fabricFieldTouchOrder = fabricOrder;
+                recalcFabricFields();
+            }
+
+            // 染液量/鹼液量沒在代碼裡的話,恢復成依布量自動推算(applyRecipeData 會把它們標成手動修改過)
+            if (p.hasRecipe && aiUse.recipe) {
+                ['dyeSolution', 'alkaliSolution'].forEach(id => {
+                    if (p.fields[id] === undefined) delete document.getElementById(id).dataset.userModified;
+                });
+            }
+            calculate();
+            // 鹼劑實際用量最後再寫入(前面的 calculate 會重畫鹼劑表),並讓表格記住這組值
+            if (alkaliPatch && Object.keys(alkaliPatch).length) {
+                Object.keys(alkaliPatch).forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = alkaliPatch[id];
+                });
+                if (typeof calculateAlkaliQuantities === 'function') calculateAlkaliQuantities();
+            }
+            updateWorkOrder();
+            scheduleAutoSave();
+            closeAiImport();
+            document.getElementById('aiPasteBox').value = '';
+            aiImportParsed = null;
+            renderAiPreview();
+            alert(translations[currentLang].aiDone);
+        }
+
         // Initialize
         updateRecipeList();
+        renderAiPreview();
 
         // 全域防呆:min="0" 這類 HTML 屬性只會讓瀏覽器把欄位標成 :invalid(樣式提示),
         // 並不會真的阻止使用者直接打出超出範圍的數字,inline oninput 還是會照樣把負數拿去算,
